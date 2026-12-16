@@ -1,0 +1,54 @@
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/SousiOmine/Prisma/internal/core"
+)
+
+// The frontend is built by Vite into frontend/dist and embedded in the binary.
+//
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	c, err := core.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close()
+
+	svc := NewAppService(c)
+
+	app := application.New(application.Options{
+		Name:        "Prisma",
+		Description: "即時に書き留めるメモアプリ",
+		Services: []application.Service{
+			application.NewService(svc),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+	svc.attach(app)
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "Prisma",
+		Width:            1280,
+		Height:           800,
+		MinWidth:         960,
+		MinHeight:        600,
+		BackgroundColour: application.NewRGB(255, 255, 255),
+		URL:              "/",
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

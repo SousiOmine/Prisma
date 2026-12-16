@@ -1,0 +1,533 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { AppService } from '../bindings/github.com/SousiOmine/Prisma';
+  import type {
+    LibraryInfo,
+    MemoDetail,
+    MemoSummary,
+    NotebookInfo,
+    State,
+  } from '../bindings/github.com/SousiOmine/Prisma/internal/core/models';
+  import ConfirmDialog from './lib/ConfirmDialog.svelte';
+  import EditorPane from './lib/EditorPane.svelte';
+  import LibraryDialog from './lib/LibraryDialog.svelte';
+  import NoteList from './lib/NoteList.svelte';
+  import Sidebar from './lib/Sidebar.svelte';
+  import Welcome from './lib/Welcome.svelte';
+  import { errorMessage } from './lib/format';
+  import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
+
+  let appState = $state<State | null>(null);
+  let booting = $state(true);
+  let bootError = $state('');
+
+  let activeLibraryId = $state('');
+  let viewKind = $state<ViewKind>('all');
+  let viewNotebookId = $state('');
+  let notebooks = $state<NotebookInfo[]>([]);
+  let memos = $state<MemoSummary[]>([]);
+  let listLoading = $state(false);
+  let selectedMemoId = $state('');
+  let currentMemo = $state<MemoDetail | null>(null);
+  let memoLoading = $state(false);
+  let searchQuery = $state('');
+
+  let showLibraryDialog = $state(false);
+  let confirm = $state<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  let confirmBusy = $state(false);
+  let toast = $state('');
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let focusTitleToken = $state(0);
+  let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
+
+  const libraries = $derived(appState?.libraries ?? []);
+  const flatNotebooks = $derived.by((): FlatNotebook[] => flattenNotebooks(notebooks));
+  const viewHeading = $derived.by(() => {
+    if (searchQuery.trim()) return '検索結果';
+    if (viewKind === 'notebook') return notebooks.find((n) => n.id === viewNotebookId)?.name ?? 'ノートブック';
+    if (viewKind === 'unfiled') return '未分類';
+    return 'すべてのメモ';
+  });
+
+  function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
+    const byParent = new Map<string, NotebookInfo[]>();
+    for (const n of list) {
+      const key = n.parentId ?? '';
+      const arr = byParent.get(key);
+      if (arr) arr.push(n);
+      else byParent.set(key, [n]);
+    }
+    const cmp = (a: NotebookInfo, b: NotebookInfo) =>
+      a.sort - b.sort || a.name.localeCompare(b.name, 'ja');
+    const out: FlatNotebook[] = [];
+    const walk = (parent: string, depth: number) => {
+      const kids = (byParent.get(parent) ?? []).sort(cmp);
+      for (const k of kids) {
+        out.push({ ...k, depth });
+        walk(k.id, depth + 1);
+      }
+    };
+    walk('', 0);
+    return out;
+  }
+
+  onMount(() => {
+    void boot();
+    window.addEventListener('keydown', onGlobalKey);
+    window.addEventListener('focus', onWindowFocus);
+    return () => {
+      window.removeEventListener('keydown', onGlobalKey);
+      window.removeEventListener('focus', onWindowFocus);
+    };
+  });
+
+  function onGlobalKey(e: KeyboardEvent) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      if (appState && !showLibraryDialog && !confirm) void newMemo();
+    }
+  }
+
+  async function boot() {
+    try {
+      appState = await AppService.GetState();
+      const libs = appState.libraries ?? [];
+      if (libs.length) {
+        const saved = localStorage.getItem('prisma.lastLibrary') ?? '';
+        const pick =
+          libs.find((l) => l.id === saved && !l.missing) ??
+          libs.find((l) => !l.missing) ??
+          libs[0];
+        await activateLibrary(pick.id);
+      }
+    } catch (err) {
+      bootError = errorMessage(err);
+    } finally {
+      booting = false;
+    }
+  }
+
+  async function activateLibrary(id: string) {
+    activeLibraryId = id;
+    localStorage.setItem('prisma.lastLibrary', id);
+    viewKind = 'all';
+    viewNotebookId = '';
+    searchQuery = '';
+    selectedMemoId = '';
+    currentMemo = null;
+    notebooks = [];
+    memos = [];
+    await refreshLibrary();
+  }
+
+  async function refreshLibrary() {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    try {
+      const res = await AppService.RefreshLibrary(lib);
+      if (res.errors?.length) console.warn('RefreshLibrary:', res.errors);
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+    if (lib !== activeLibraryId) return;
+    await Promise.all([loadNotebooks(), loadMemos()]);
+  }
+
+  let listSeq = 0;
+
+  async function loadNotebooks() {
+    const lib = activeLibraryId;
+    if (!lib) {
+      notebooks = [];
+      return;
+    }
+    try {
+      const nbs = (await AppService.ListNotebooks(lib)) ?? [];
+      if (lib === activeLibraryId) notebooks = nbs;
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }
+
+  async function loadMemos() {
+    const lib = activeLibraryId;
+    if (!lib) {
+      memos = [];
+      return;
+    }
+    const seq = ++listSeq;
+    listLoading = true;
+    try {
+      const q = searchQuery.trim();
+      let res: MemoSummary[];
+      if (q) {
+        res = (await AppService.Search(lib, q, 100)) ?? [];
+      } else {
+        const filter =
+          viewKind === 'notebook'
+            ? { notebookId: viewNotebookId, unfiled: false, includeSub: true }
+            : viewKind === 'unfiled'
+              ? { notebookId: '', unfiled: true, includeSub: false }
+              : { notebookId: '', unfiled: false, includeSub: false };
+        res = (await AppService.ListMemos(lib, filter)) ?? [];
+      }
+      if (seq === listSeq) memos = res;
+    } catch (err) {
+      if (seq === listSeq) showToast(errorMessage(err));
+    } finally {
+      if (seq === listSeq) listLoading = false;
+    }
+  }
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  function handleQuery(q: string) {
+    searchQuery = q;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      void loadMemos();
+    }, 150);
+  }
+
+  async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '') {
+    await editorRef?.flush?.();
+    if (libraryId !== activeLibraryId) {
+      activeLibraryId = libraryId;
+      localStorage.setItem('prisma.lastLibrary', libraryId);
+      searchQuery = '';
+      selectedMemoId = '';
+      currentMemo = null;
+      notebooks = [];
+      viewKind = kind;
+      viewNotebookId = notebookId;
+      await refreshLibrary();
+      return;
+    }
+    viewKind = kind;
+    viewNotebookId = notebookId;
+    searchQuery = '';
+    await loadMemos();
+  }
+
+  let memoSeq = 0;
+
+  async function selectMemo(id: string) {
+    if (id === selectedMemoId) return;
+    await editorRef?.flush?.();
+    const seq = ++memoSeq;
+    selectedMemoId = id;
+    memoLoading = true;
+    try {
+      const d = await AppService.GetMemo(activeLibraryId, id);
+      if (seq === memoSeq && d) currentMemo = d;
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      if (seq === memoSeq) memoLoading = false;
+    }
+  }
+
+  async function newMemo() {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    await editorRef?.flush?.();
+    const notebookId = viewKind === 'notebook' ? viewNotebookId : '';
+    try {
+      const d = await AppService.CreateMemo(lib, notebookId);
+      if (!d) return;
+      if (searchQuery.trim()) {
+        searchQuery = '';
+        await loadMemos();
+      }
+      memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
+      selectedMemoId = d.id;
+      currentMemo = d;
+      memoSeq++;
+      focusTitleToken++;
+      void loadNotebooks();
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }
+
+  function handleSaved(d: MemoDetail) {
+    memos = memos.map((m) =>
+      m.id === d.id
+        ? { ...m, title: d.title, snippet: d.snippet, updatedAt: d.updatedAt, tags: d.tags ?? [] }
+        : m,
+    );
+  }
+
+  async function handleTrash(id: string) {
+    try {
+      await AppService.TrashMemo(activeLibraryId, id);
+      memos = memos.filter((m) => m.id !== id);
+      if (selectedMemoId === id) {
+        selectedMemoId = '';
+        currentMemo = null;
+      }
+      showToast('メモをゴミ箱に移動しました');
+      void loadNotebooks();
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }
+
+  async function createNotebook(libraryId: string, parentId: string, name: string): Promise<boolean> {
+    try {
+      await AppService.CreateNotebook(libraryId, parentId, name);
+      await loadNotebooks();
+      return true;
+    } catch (err) {
+      showToast(errorMessage(err));
+      return false;
+    }
+  }
+
+  function askRemoveLibrary(lib: LibraryInfo) {
+    confirm = {
+      title: 'ライブラリを一覧から外す',
+      message: `「${lib.name}」を Prisma の一覧から外します。フォルダとメモはそのまま残ります。`,
+      confirmLabel: '外す',
+      action: async () => {
+        await AppService.RemoveLibrary(lib.id);
+        appState = await AppService.GetState();
+        if (activeLibraryId === lib.id) {
+          const next = (appState.libraries ?? []).find((l) => !l.missing) ?? (appState.libraries ?? [])[0];
+          if (next) {
+            await activateLibrary(next.id);
+          } else {
+            activeLibraryId = '';
+            selectedMemoId = '';
+            currentMemo = null;
+            notebooks = [];
+            memos = [];
+          }
+        }
+      },
+    };
+  }
+
+  async function runConfirm() {
+    const c = confirm;
+    if (!c || confirmBusy) return;
+    confirmBusy = true;
+    try {
+      await c.action();
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      confirmBusy = false;
+      confirm = null;
+    }
+  }
+
+  async function finishAddLibrary(lib: LibraryInfo) {
+    appState = await AppService.GetState();
+    showLibraryDialog = false;
+    await activateLibrary(lib.id);
+  }
+
+  async function dialogOpenExisting() {
+    const lib = await AppService.AddLibraryFromDialog();
+    if (!lib) return;
+    await finishAddLibrary(lib);
+  }
+
+  async function dialogCreate(name: string) {
+    const lib = await AppService.CreateLibrary(name);
+    if (!lib) return;
+    await finishAddLibrary(lib);
+  }
+
+  async function welcomeCreate(name: string) {
+    const lib = await AppService.CreateLibrary(name);
+    if (!lib) throw new Error('ライブラリを作成できませんでした');
+    appState = await AppService.GetState();
+    await activateLibrary(lib.id);
+  }
+
+  async function welcomeOpenExisting() {
+    const lib = await AppService.AddLibraryFromDialog();
+    if (!lib) return;
+    appState = await AppService.GetState();
+    await activateLibrary(lib.id);
+  }
+
+  let lastFocusRefresh = 0;
+  function onWindowFocus() {
+    if (booting || !activeLibraryId) return;
+    const now = Date.now();
+    if (now - lastFocusRefresh < 1200) return;
+    lastFocusRefresh = now;
+    setTimeout(() => {
+      void (async () => {
+        await editorRef?.flush?.();
+        if (activeLibraryId) await refreshLibrary();
+      })();
+    }, 150);
+  }
+
+  function showToast(msg: string) {
+    toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast = '';
+    }, 3600);
+  }
+</script>
+
+{#if booting}
+  <div class="boot">読み込み中…</div>
+{:else if bootError}
+  <div class="boot error" role="alert">{bootError}</div>
+{:else if !appState || libraries.length === 0}
+  <Welcome
+    defaultParent={appState?.defaultLibraryParent ?? ''}
+    onCreate={welcomeCreate}
+    onOpenExisting={welcomeOpenExisting}
+  />
+{:else}
+  <div class="app-shell">
+    <Sidebar
+      {appState}
+      {activeLibraryId}
+      notebooks={flatNotebooks}
+      {viewKind}
+      {viewNotebookId}
+      onSelect={handleSelectView}
+      onOpenAddLibrary={() => (showLibraryDialog = true)}
+      onRemoveLibrary={askRemoveLibrary}
+      onCreateNotebook={createNotebook}
+    />
+    <NoteList
+      {memos}
+      selectedId={selectedMemoId}
+      heading={viewHeading}
+      query={searchQuery}
+      loading={listLoading}
+      onSelect={selectMemo}
+      onNew={newMemo}
+      onQuery={handleQuery}
+      onRefresh={() => {
+        void (async () => {
+          await editorRef?.flush?.();
+          await refreshLibrary();
+        })();
+      }}
+    />
+    {#if currentMemo}
+      <EditorPane
+        bind:this={editorRef}
+        memo={currentMemo}
+        libraryId={activeLibraryId}
+        {focusTitleToken}
+        onSaved={handleSaved}
+        onTrash={handleTrash}
+        onError={showToast}
+      />
+    {:else}
+      <main class="editor-empty">
+        <div class="editor-empty-inner">
+          <p class="empty-title">{memoLoading ? '読み込み中…' : 'メモを選択してください'}</p>
+          {#if !memoLoading}
+            <p class="empty-hint">一覧からメモを選ぶか、＋ で新しく作成します。</p>
+          {/if}
+        </div>
+      </main>
+    {/if}
+  </div>
+
+  {#if showLibraryDialog}
+    <LibraryDialog
+      defaultParent={appState.defaultLibraryParent}
+      onClose={() => (showLibraryDialog = false)}
+      onOpenExisting={dialogOpenExisting}
+      onCreate={dialogCreate}
+    />
+  {/if}
+
+  {#if confirm}
+    <ConfirmDialog
+      title={confirm.title}
+      message={confirm.message}
+      confirmLabel={confirm.confirmLabel}
+      busy={confirmBusy}
+      onConfirm={runConfirm}
+      onCancel={() => {
+        if (!confirmBusy) confirm = null;
+      }}
+    />
+  {/if}
+
+  {#if toast}
+    <div class="toast" role="status">{toast}</div>
+  {/if}
+{/if}
+
+<style>
+  .app-shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) var(--list-width) minmax(0, 1fr);
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .boot {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font-size: 13px;
+    color: var(--text-tertiary);
+  }
+
+  .boot.error {
+    color: var(--accent-ink);
+  }
+
+  .editor-empty {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    min-width: 0;
+    background: var(--bg);
+  }
+
+  .editor-empty-inner {
+    text-align: center;
+    color: var(--text-tertiary);
+  }
+
+  .empty-title {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .empty-hint {
+    margin: 0;
+    font-size: 12.5px;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    z-index: 100;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: rgba(28, 28, 30, 0.92);
+    color: #fff;
+    font-size: 12.5px;
+    box-shadow: var(--shadow-md);
+    transform: translateX(-50%);
+  }
+</style>

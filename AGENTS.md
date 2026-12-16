@@ -1,0 +1,35 @@
+# AGENTS.md — Prisma
+
+Prisma は「思いついたことを、すぐに書き留める」ためのメモアプリ。このファイルには設計と開発の基本の決まりだけを書く。進捗、実装状態、予定は書かない。README など他の文書はユーザーが求めるまで作らない。
+
+## 基本
+
+- 最優先は即時入力。起動から書き始めるまでの手数を増やさない。
+- リッチテキストは UpNote 程度の操作感と範囲。記法は見せず、ツールバーとショートカットで装飾する。ブロック編集と Word 並みのレイアウトは採用しない。
+- メモはローカルフォルダの HTML ファイルが原本。端末間の同期は Syncthing などの外部ソフトに任せる。
+- SQLite の索引は端末固有で同期しない。壊れたらファイルから作り直す。
+- 独自の暗号化とロックは持たない。アクセス制御は OS に任せる。
+- 見た目は Apple のメモ風。白基調で赤系アクセント `#d64050` を控えめに使う。色は `frontend/src/app.css` のトークンだけを使い、直書きしない。PC は 3 ペインでタブを持たない。
+
+## 技術
+
+Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun。エディタは Tiptap v3 + ProseMirror。UI は Vanilla CSS + CSS Custom Properties、Bits UI、Lucide。索引は modernc.org/sqlite + database/sql を直接使い、ORM は使わない。検索は Go で自作する。
+
+## データの決まり
+
+- 1 メモは 1 つの HTML ファイル。`<uuidv7>.html`。タイトルは `<title>` だけに持ち、ファイル名と分離する。
+- meta は `prisma:id`、`prisma:created`、`prisma:updated`、`prisma:tag`。本文は `<body>` 内の HTML をそのまま保存する。
+- ライブラリは `.prisma/library.json` のあるフォルダ。サブフォルダがノートブックで `.notebook.json` を持つ。フォルダ名が表示名。1 メモの所属は 0〜1。
+- ゴミ箱は `.prisma/trash/`。添付は `.prisma/attachments/<sha256>.<ext>` に内容ハッシュで一元管理。メモ間リンクは同一ライブラリ内の UUID 参照とバックリンク。
+- 同じ ID のメモが複数あれば上書きせず両方残す。書き込みは一時ファイルを作ってから rename する。
+- 置き場所の詳細は `internal/device` と `internal/store` のコードを正とする。
+
+## 構成と約束
+
+- `main.go` が Wails の起動。`appservice.go` の `AppService` が唯一の Wails サービスで、公開メソッドがバインディングになる。
+- ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` が持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
+- Go は標準スタイルでエラーは日本語。SQL は明示的に書き、`internal/store` 以外から触らない。TypeScript は strict、Svelte 5 の runes、CSS はトークンだけを使う。
+- 変更したら `go test ./internal/...`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
+- 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
+- コミットは Conventional Commits 風の接頭辞と日本語の要約。このファイルを大きくしない。詳細はコードを読む。
+- やらないこと: ブロック編集、Markdown 記法の露出、Word 並みのレイアウト、独自の暗号化とロック、組み込みのクラウド同期、同期する SQLite 索引、専用検索エンジンと ORM、初期版での過去版保存。

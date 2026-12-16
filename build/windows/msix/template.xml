@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="prisma"
+        Arguments=""
+        InstallLocation="C:\Program Files\SousiOmine\Prisma">
+    </Installer>
+    <PackageInformation
+        PackageName="Prisma"
+        PackageDisplayName="Prisma"
+        PublisherName="CN=SousiOmine"
+        PublisherDisplayName="SousiOmine"
+        Version="0.1.0.0"
+        PackageDescription="即時に書き留めるメモアプリ">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="com.sousiomine.prisma"
+                Description="即時に書き留めるメモアプリ"
+                DisplayName="Prisma"
+                ExecutableName="prisma"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Prisma</DisplayName>
+            <PublisherDisplayName>SousiOmine</PublisherDisplayName>
+            <Description>即時に書き留めるメモアプリ</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="prisma.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>

@@ -1,0 +1,209 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SousiOmine/Prisma/internal/memo"
+	"github.com/SousiOmine/Prisma/internal/vault"
+)
+
+func newTestCore(t *testing.T) *Core {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PRISMA_CONFIG_DIR", filepath.Join(dir, "config"))
+	t.Setenv("PRISMA_DATA_DIR", filepath.Join(dir, "data"))
+	t.Setenv("PRISMA_LIBRARY_DIR", filepath.Join(dir, "Documents", "Prisma"))
+	c, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}
+
+func TestLibraryLifecycle(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.Name != "メモ" || !vault.IsLibrary(lib.Path) {
+		t.Fatalf("lib = %+v", lib)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, ".prisma", "library.json")); err != nil {
+		t.Fatal(err)
+	}
+	st := c.State()
+	if len(st.Libraries) != 1 || st.Libraries[0].ID != lib.ID {
+		t.Fatalf("state = %+v", st)
+	}
+	// Adding the same folder again is idempotent.
+	again, err := c.AddLibrary(lib.Path)
+	if err != nil || again.ID != lib.ID {
+		t.Fatalf("AddLibrary again = %+v, %v", again, err)
+	}
+	if len(c.State().Libraries) != 1 {
+		t.Fatal("library was registered twice")
+	}
+	if err := c.RemoveLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.State().Libraries) != 0 {
+		t.Fatal("library was not removed")
+	}
+	if !vault.IsLibrary(lib.Path) {
+		t.Fatal("removing a library must not delete its files")
+	}
+}
+
+func TestNotebookMemoFlow(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	nb, err := c.CreateNotebook(lib.ID, "", "仕事")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nb.Name != "仕事" || nb.RelPath != "仕事" {
+		t.Fatalf("notebook = %+v", nb)
+	}
+	list, err := c.ListNotebooks(lib.ID)
+	if err != nil || len(list) != 1 || list[0].ID != nb.ID {
+		t.Fatalf("ListNotebooks = %+v, %v", list, err)
+	}
+
+	m, err := c.CreateMemo(lib.ID, nb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.NotebookID != nb.ID || m.Title != "" {
+		t.Fatalf("created = %+v", m)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, "仕事", m.ID+".html")); err != nil {
+		t.Fatalf("memo file not in notebook folder: %v", err)
+	}
+
+	saved, err := c.SaveMemo(lib.ID, m.ID, "買い物リスト", "<p>りんご と みかん</p>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Title != "買い物リスト" {
+		t.Fatalf("saved = %+v", saved)
+	}
+	data, _ := os.ReadFile(filepath.Join(lib.Path, "仕事", m.ID+".html"))
+	if !strings.Contains(string(data), "<title>買い物リスト</title>") {
+		t.Fatalf("file does not contain the title: %s", data)
+	}
+
+	got, err := c.GetMemo(lib.ID, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BodyHTML != "<p>りんご と みかん</p>" || got.Title != "買い物リスト" {
+		t.Fatalf("got = %+v", got)
+	}
+
+	all, _ := c.ListMemos(lib.ID, ListFilter{})
+	if len(all) != 1 || all[0].ID != m.ID {
+		t.Fatalf("all = %+v", all)
+	}
+	inNB, _ := c.ListMemos(lib.ID, ListFilter{NotebookID: nb.ID})
+	if len(inNB) != 1 {
+		t.Fatalf("inNB = %+v", inNB)
+	}
+	unfiled, _ := c.ListMemos(lib.ID, ListFilter{Unfiled: true})
+	if len(unfiled) != 0 {
+		t.Fatalf("unfiled = %+v", unfiled)
+	}
+
+	hits, err := c.Search(lib.ID, "りんご", 10)
+	if err != nil || len(hits) != 1 || hits[0].ID != m.ID {
+		t.Fatalf("Search = %+v, %v", hits, err)
+	}
+
+	if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	all, _ = c.ListMemos(lib.ID, ListFilter{})
+	if len(all) != 0 {
+		t.Fatalf("after trash = %+v", all)
+	}
+	entries, _ := os.ReadDir(filepath.Join(lib.Path, ".prisma", "trash"))
+	if len(entries) != 1 {
+		t.Fatalf("trash entries = %d", len(entries))
+	}
+}
+
+func TestRefreshPicksUpExternalFiles(t *testing.T) {
+	c := newTestCore(t)
+	lib, _ := c.CreateLibrary("メモ")
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Write a memo the way another device (synced by an external tool) would.
+	id := "019b0000-0000-7000-8000-0000000000aa"
+	doc := memo.New(id, time.Now())
+	doc.Title = "外から来たメモ"
+	doc.BodyHTML = "<p>同期された本文</p>"
+	path := filepath.Join(lib.Path, id+".html")
+	if err := os.WriteFile(path, memo.Encode(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.RefreshLibrary(lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Added != 1 {
+		t.Fatalf("res = %+v", res)
+	}
+	got, err := c.GetMemo(lib.ID, id)
+	if err != nil || got.Title != "外から来たメモ" {
+		t.Fatalf("got = %+v, %v", got, err)
+	}
+	// A second refresh without changes parses nothing.
+	res, _ = c.RefreshLibrary(lib.ID)
+	if res.Added != 0 || res.Unchanged != 1 {
+		t.Fatalf("second res = %+v", res)
+	}
+	// Removing the file removes the memo from the index.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = c.RefreshLibrary(lib.ID)
+	if res.Removed != 1 {
+		t.Fatalf("after remove res = %+v", res)
+	}
+	if _, err := c.GetMemo(lib.ID, id); err == nil {
+		t.Fatal("memo still readable after file deletion")
+	}
+}
+
+func TestRenameNotebookKeepsMemos(t *testing.T) {
+	c := newTestCore(t)
+	lib, _ := c.CreateLibrary("メモ")
+	c.RefreshLibrary(lib.ID)
+	nb, _ := c.CreateNotebook(lib.ID, "", "旧名")
+	m, _ := c.CreateMemo(lib.ID, nb.ID)
+	c.SaveMemo(lib.ID, m.ID, "残るメモ", "<p>本文</p>")
+
+	renamed, err := c.RenameNotebook(lib.ID, nb.ID, "新名")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.RelPath != "新名" || renamed.ID != nb.ID {
+		t.Fatalf("renamed = %+v", renamed)
+	}
+	got, err := c.GetMemo(lib.ID, m.ID)
+	if err != nil || got.Title != "残るメモ" || got.NotebookID != nb.ID {
+		t.Fatalf("got = %+v, %v", got, err)
+	}
+}

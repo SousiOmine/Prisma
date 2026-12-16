@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Prisma
+Comment=即時に書き留めるメモアプリ
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/prisma %u
+Terminal=false
+Type=Application
+Icon=prisma
+Categories=Utility;
+StartupWMClass=prisma
+
+ 

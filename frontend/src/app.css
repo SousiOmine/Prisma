@@ -1,0 +1,287 @@
+/* Prisma design tokens and global styles.
+   白基調 + 赤系アクセント（Appleのメモ風）。余白は広め、影は控えめ。 */
+
+:root {
+  color-scheme: light;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Noto Sans JP",
+    "Noto Sans CJK JP", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo,
+    "Noto Sans Mono", monospace;
+
+  --bg: #ffffff;
+  --bg-sidebar: #f6f6f8;
+  --bg-hover: rgba(30, 30, 40, 0.055);
+  --bg-active: #fbeaed;
+  --bg-field: #f2f2f5;
+  --bg-plain: #f7f7f9;
+
+  --text: #1d1d1f;
+  --text-secondary: #6c6c73;
+  --text-tertiary: #9a9aa2;
+
+  --border: #e7e7ea;
+  --border-strong: #d5d5db;
+
+  --accent: #d64050;
+  --accent-hover: #c53647;
+  --accent-active: #b02c3c;
+  --accent-soft: #fbeaed;
+  --accent-soft-strong: #f5d3d8;
+  --accent-ink: #a22a3a;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --shadow-sm: 0 1px 2px rgba(20, 20, 30, 0.05);
+  --shadow-md: 0 10px 34px rgba(20, 20, 30, 0.14);
+
+  --sidebar-width: 244px;
+  --list-width: 320px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+a {
+  color: var(--accent-ink);
+}
+
+::selection {
+  background: var(--accent-soft-strong);
+}
+
+::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Thin, quiet scrollbars that only show while scrolling. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover {
+  scrollbar-color: rgba(120, 120, 130, 0.35) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: transparent;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(120, 120, 130, 0.35);
+}
+
+/* ------------------------------------------------------------------ */
+/* Editor content (Tiptap / ProseMirror). Generated HTML is global.    */
+/* ------------------------------------------------------------------ */
+
+.editor-content .tiptap {
+  min-height: 46vh;
+  outline: none;
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  caret-color: var(--accent);
+}
+
+.editor-content .tiptap > *:first-child {
+  margin-top: 0;
+}
+
+.editor-content .tiptap p {
+  margin: 0 0 0.85em;
+}
+
+.editor-content .tiptap h1,
+.editor-content .tiptap h2,
+.editor-content .tiptap h3 {
+  margin: 1.45em 0 0.5em;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+}
+
+.editor-content .tiptap h1 {
+  font-size: 1.68em;
+}
+
+.editor-content .tiptap h2 {
+  font-size: 1.38em;
+}
+
+.editor-content .tiptap h3 {
+  font-size: 1.18em;
+}
+
+.editor-content .tiptap ul,
+.editor-content .tiptap ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.55em;
+}
+
+.editor-content .tiptap li {
+  margin: 0.22em 0;
+}
+
+.editor-content .tiptap li > p {
+  margin: 0;
+}
+
+.editor-content .tiptap blockquote {
+  margin: 0 0 0.85em;
+  padding-left: 0.95em;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.editor-content .tiptap code {
+  padding: 0.12em 0.36em;
+  border-radius: 4px;
+  background: var(--bg-plain);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.editor-content .tiptap pre {
+  margin: 0 0 0.85em;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-plain);
+  overflow-x: auto;
+}
+
+.editor-content .tiptap pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.9em;
+}
+
+.editor-content .tiptap hr {
+  margin: 1.6em 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.editor-content .tiptap a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.editor-content .tiptap strong {
+  font-weight: 700;
+}
+
+.editor-content .tiptap ul[data-type='taskList'] {
+  padding-left: 0;
+  list-style: none;
+}
+
+.editor-content .tiptap ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+}
+
+.editor-content .tiptap ul[data-type='taskList'] li > label {
+  flex-shrink: 0;
+  margin-top: 0.32em;
+  user-select: none;
+}
+
+.editor-content .tiptap ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-content .tiptap ul[data-type='taskList'] input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.editor-content .tiptap li[data-checked='true'] > div {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+/* Placeholder shown in the first empty paragraph. */
+.editor-content .tiptap p.is-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--text-tertiary);
+}
+
+.editor-content .tiptap p.is-empty:first-child {
+  margin-bottom: 0.85em;
+}
+
+/* ProseMirror gap cursor colour. */
+.editor-content .ProseMirror-gapcursor:after {
+  border-top-color: var(--text);
+}

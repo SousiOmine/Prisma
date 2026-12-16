@@ -1,0 +1,116 @@
+package main
+
+import (
+	"errors"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/SousiOmine/Prisma/internal/core"
+)
+
+// AppService is the single Wails service object. Its exported methods become
+// the frontend's TypeScript bindings (frontend/bindings/…/AppService).
+type AppService struct {
+	core *core.Core
+	app  *application.App
+}
+
+// NewAppService wraps the core for Wails.
+func NewAppService(c *core.Core) *AppService {
+	return &AppService{core: c}
+}
+
+func (s *AppService) attach(app *application.App) {
+	s.app = app
+}
+
+// GetState returns the registered libraries and device folders.
+func (s *AppService) GetState() core.State {
+	return s.core.State()
+}
+
+// AddLibraryFromDialog shows the folder picker and adds the chosen folder as
+// a library. It returns nil when the user cancels.
+func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {
+	if s.app == nil {
+		return nil, errors.New("アプリがまだ起動していません")
+	}
+	folder, err := s.app.Dialog.OpenFile().
+		SetTitle("ライブラリのフォルダを選択").
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		SetButtonText("選択").
+		PromptForSingleSelection()
+	if err != nil {
+		return nil, err
+	}
+	if folder == "" {
+		return nil, nil
+	}
+	return s.core.AddLibrary(folder)
+}
+
+// CreateLibrary creates a library under Documents/Prisma and registers it.
+func (s *AppService) CreateLibrary(name string) (*core.LibraryInfo, error) {
+	return s.core.CreateLibrary(name)
+}
+
+// RemoveLibrary forgets a library on this device without deleting its files.
+func (s *AppService) RemoveLibrary(libraryID string) error {
+	return s.core.RemoveLibrary(libraryID)
+}
+
+// RefreshLibrary rescans the library folder and updates the index.
+func (s *AppService) RefreshLibrary(libraryID string) (core.RefreshResult, error) {
+	return s.core.RefreshLibrary(libraryID)
+}
+
+// ListNotebooks returns the notebook folders of a library.
+func (s *AppService) ListNotebooks(libraryID string) ([]core.NotebookInfo, error) {
+	return s.core.ListNotebooks(libraryID)
+}
+
+// CreateNotebook adds a notebook folder below parentID ("" for the root).
+func (s *AppService) CreateNotebook(libraryID, parentID, name string) (*core.NotebookInfo, error) {
+	return s.core.CreateNotebook(libraryID, parentID, name)
+}
+
+// RenameNotebook renames a notebook folder.
+func (s *AppService) RenameNotebook(libraryID, notebookID, name string) (*core.NotebookInfo, error) {
+	return s.core.RenameNotebook(libraryID, notebookID, name)
+}
+
+// ListMemos returns the memo list for a view.
+func (s *AppService) ListMemos(libraryID string, filter core.ListFilter) ([]core.MemoSummary, error) {
+	return s.core.ListMemos(libraryID, filter)
+}
+
+// GetMemo reads a memo from its file.
+func (s *AppService) GetMemo(libraryID, memoID string) (*core.MemoDetail, error) {
+	return s.core.GetMemo(libraryID, memoID)
+}
+
+// CreateMemo creates an empty memo in a notebook ("" for unfiled).
+func (s *AppService) CreateMemo(libraryID, notebookID string) (*core.MemoDetail, error) {
+	return s.core.CreateMemo(libraryID, notebookID)
+}
+
+// SaveMemo writes the title and body HTML of a memo to disk.
+func (s *AppService) SaveMemo(libraryID, memoID, title, bodyHTML string) (*core.MemoDetail, error) {
+	return s.core.SaveMemo(libraryID, memoID, title, bodyHTML)
+}
+
+// TrashMemo moves a memo to the library's trash folder.
+func (s *AppService) TrashMemo(libraryID, memoID string) error {
+	return s.core.TrashMemo(libraryID, memoID)
+}
+
+// Search finds memos matching all terms of query.
+func (s *AppService) Search(libraryID, query string, limit int) ([]core.MemoSummary, error) {
+	return s.core.Search(libraryID, query, limit)
+}
+
+// ListTags returns the tags of a library with their memo counts.
+func (s *AppService) ListTags(libraryID string) ([]core.TagInfo, error) {
+	return s.core.ListTags(libraryID)
+}

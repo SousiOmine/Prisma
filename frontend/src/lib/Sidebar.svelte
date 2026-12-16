@@ -1,0 +1,373 @@
+<script lang="ts">
+  import { Folder, Gem, Inbox, NotebookText, Plus, X } from '@lucide/svelte';
+  import type {
+    LibraryInfo,
+    State,
+  } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
+  import type { FlatNotebook, ViewKind } from './types';
+
+  interface Props {
+    appState: State;
+    activeLibraryId: string;
+    notebooks: FlatNotebook[];
+    viewKind: ViewKind;
+    viewNotebookId: string;
+    onSelect: (libraryId: string, kind: ViewKind, notebookId?: string) => void;
+    onOpenAddLibrary: () => void;
+    onRemoveLibrary: (lib: LibraryInfo) => void;
+    onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
+  }
+
+  let {
+    appState,
+    activeLibraryId,
+    notebooks,
+    viewKind,
+    viewNotebookId,
+    onSelect,
+    onOpenAddLibrary,
+    onRemoveLibrary,
+    onCreateNotebook,
+  }: Props = $props();
+
+  let creating = $state<{ libraryId: string; parentId: string } | null>(null);
+  let newName = $state('');
+  let newInput = $state<HTMLInputElement | undefined>(undefined);
+
+  $effect(() => {
+    if (creating && newInput) {
+      newInput.focus();
+    }
+  });
+
+  function beginCreate(libraryId: string, parentId: string) {
+    creating = { libraryId, parentId };
+    newName = '';
+  }
+
+  function cancel() {
+    creating = null;
+    newName = '';
+  }
+
+  async function submitNew() {
+    const target = creating;
+    if (!target) return;
+    const name = newName.trim();
+    if (!name) return;
+    const ok = await onCreateNotebook(target.libraryId, target.parentId, name);
+    if (ok) cancel();
+  }
+
+  function onInputKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void submitNew();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancel();
+    }
+  }
+</script>
+
+<aside class="sidebar" aria-label="ライブラリとノートブック">
+  <div class="brand">
+    <span class="brand-mark"><Gem size={19} strokeWidth={2.1} aria-hidden="true" /></span>
+    <span class="brand-name">Prisma</span>
+  </div>
+
+  <div class="sidebar-scroll">
+    {#each appState.libraries ?? [] as lib (lib.id)}
+      {@const isActive = lib.id === activeLibraryId}
+      <section class="library">
+        <div class="lib-head">
+          <button class="lib-name" title={lib.path} onclick={() => onSelect(lib.id, 'all')}>{lib.name}</button>
+          {#if isActive && !lib.missing}
+            <button class="lib-action" title="ノートブックを追加" aria-label="ノートブックを追加"
+              onclick={() => beginCreate(lib.id, '')}>
+              <Plus size={15} />
+            </button>
+          {/if}
+          <button class="lib-action" title="ライブラリを一覧から外す" aria-label="ライブラリを一覧から外す"
+            onclick={() => onRemoveLibrary(lib)}>
+            <X size={14} />
+          </button>
+        </div>
+
+        {#if lib.missing}
+          <p class="lib-warning">フォルダが見つかりません</p>
+        {:else}
+          <button class="nav-item" class:active={isActive && viewKind === 'all'} onclick={() => onSelect(lib.id, 'all')}>
+            <NotebookText size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span class="label">すべてのメモ</span>
+          </button>
+
+          {#if isActive}
+            {#each notebooks as nb (nb.id)}
+              <div class="nb-row" style="--depth:{nb.depth}">
+                <button class="nav-item" class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
+                  onclick={() => onSelect(lib.id, 'notebook', nb.id)}>
+                  <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
+                  <span class="label">{nb.name}</span>
+                  {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
+                </button>
+                <button class="nb-add" title="サブノートブックを追加" aria-label="サブノートブックを追加"
+                  onclick={() => beginCreate(lib.id, nb.id)}>
+                  <Plus size={14} />
+                </button>
+              </div>
+              {#if creating && creating.libraryId === lib.id && creating.parentId === nb.id}
+                {@render nameInput(nb.depth + 1)}
+              {/if}
+            {/each}
+            {#if creating && creating.libraryId === lib.id && creating.parentId === ''}
+              {@render nameInput(0)}
+            {/if}
+            <button class="nav-item" class:active={isActive && viewKind === 'unfiled'} onclick={() => onSelect(lib.id, 'unfiled')}>
+              <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
+              <span class="label">未分類</span>
+            </button>
+          {/if}
+        {/if}
+      </section>
+    {/each}
+  </div>
+
+  <div class="sidebar-foot">
+    <button class="add-library" onclick={onOpenAddLibrary}>
+      <Plus size={16} aria-hidden="true" /> ライブラリを追加
+    </button>
+  </div>
+</aside>
+
+{#snippet nameInput(depth: number)}
+  <div class="new-nb" style="--depth:{depth}">
+    <Folder size={15} strokeWidth={1.9} aria-hidden="true" />
+    <input
+      bind:this={newInput}
+      bind:value={newName}
+      placeholder="ノートブック名"
+      aria-label="ノートブック名"
+      onkeydown={onInputKey}
+    />
+  </div>
+{/snippet}
+
+<style>
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    user-select: none;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 20px 18px 10px;
+  }
+
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+
+  .brand-name {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .sidebar-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 10px 16px;
+  }
+
+  .library + .library {
+    margin-top: 16px;
+  }
+
+  .lib-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 26px;
+    padding: 0 4px 2px 10px;
+  }
+
+  .lib-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 2px 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-tertiary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lib-name:hover {
+    color: var(--text-secondary);
+  }
+
+  .lib-action {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--text-tertiary);
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease;
+  }
+
+  .library:hover .lib-action,
+  .lib-action:focus-visible {
+    opacity: 1;
+  }
+
+  .lib-action:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .lib-warning {
+    margin: 2px 10px 6px;
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
+    border-radius: 8px;
+    font-size: 13.5px;
+    color: var(--text);
+    transition: background 0.12s ease;
+  }
+
+  .nav-item:hover {
+    background: var(--bg-hover);
+  }
+
+  .nav-item.active {
+    background: var(--bg-active);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .nav-item :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+  }
+
+  .nav-item.active .count {
+    color: var(--accent-ink);
+    opacity: 0.75;
+  }
+
+  .nb-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .nb-row .nav-item {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nb-add {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin-right: 2px;
+    border-radius: 6px;
+    color: var(--text-tertiary);
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease;
+  }
+
+  .nb-row:hover .nb-add,
+  .nb-add:focus-visible {
+    opacity: 1;
+  }
+
+  .nb-add:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .new-nb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 8px 0 calc(10px + var(--depth, 0) * 14px);
+  }
+
+  .new-nb :global(svg) {
+    flex-shrink: 0;
+    color: var(--text-tertiary);
+  }
+
+  .new-nb input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .sidebar-foot {
+    padding: 10px 12px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .add-library {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .add-library:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+</style>
