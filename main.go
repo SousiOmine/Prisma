@@ -37,6 +37,10 @@ func main() {
 		},
 	})
 	svc.attach(app)
+	if err := svc.setupUpdater(); err != nil {
+		log.Fatal(err)
+	}
+	svc.startUpdateChecks()
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Prisma",

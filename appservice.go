@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -13,6 +14,10 @@ import (
 type AppService struct {
 	core *core.Core
 	app  *application.App
+
+	updateMu     sync.Mutex
+	updateStatus UpdateStatus
+	updateFlow   sync.Mutex
 }
 
 // NewAppService wraps the core for Wails.

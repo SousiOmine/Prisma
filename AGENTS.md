@@ -24,12 +24,18 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - 同じ ID のメモが複数あれば上書きせず両方残す。書き込みは一時ファイルを作ってから rename する。
 - 置き場所の詳細は `internal/device` と `internal/store` のコードを正とする。
 
+## 配布と更新
+
+- 配布は GitHub Releases。`v<version>` タグを push すると `.github/workflows/release.yml` が OS 別の成果物と `SHA256SUMS` を作って公開する。バージョンは `version.txt` を正とし、ワークフローがタグから注入する。
+- 成果物は `prisma_<platform>_<arch>.zip` か `.tar.gz` で、中身はトップレベルに実行ファイル 1 つ。macOS は `prisma.app` を zip にしたもの。形式は `pkg/updater` の抽出条件に合わせる。
+- アプリ内更新は Wails の `pkg/updater` と GitHub provider。起動後と 6 時間ごとに確認し、見つかれば自動でダウンロードと検証まで行う。適用は利用者の確認後。状態は `prisma:update` イベントで画面に届く。
+
 ## 構成と約束
 
 - `main.go` が Wails の起動。`appservice.go` の `AppService` が唯一の Wails サービスで、公開メソッドがバインディングになる。
 - ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` が持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
 - Go は標準スタイルでエラーは日本語。SQL は明示的に書き、`internal/store` 以外から触らない。TypeScript は strict、Svelte 5 の runes、CSS はトークンだけを使う。
-- 変更したら `go test ./internal/...`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
-- 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
+- 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
+- 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
 - コミットは Conventional Commits 風の接頭辞と日本語の要約。このファイルを大きくしない。詳細はコードを読む。
 - やらないこと: ブロック編集、Markdown 記法の露出、Word 並みのレイアウト、独自の暗号化とロック、組み込みのクラウド同期、同期する SQLite 索引、専用検索エンジンと ORM、初期版での過去版保存。

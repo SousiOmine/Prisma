@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Events } from '@wailsio/runtime';
   import { AppService } from '../bindings/github.com/SousiOmine/Prisma';
   import type {
     LibraryInfo,
@@ -8,11 +9,14 @@
     NotebookInfo,
     State,
   } from '../bindings/github.com/SousiOmine/Prisma/internal/core/models';
+  import type { UpdateStatus } from '../bindings/github.com/SousiOmine/Prisma/models';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import EditorPane from './lib/EditorPane.svelte';
   import LibraryDialog from './lib/LibraryDialog.svelte';
   import NoteList from './lib/NoteList.svelte';
   import Sidebar from './lib/Sidebar.svelte';
+  import UpdateDialog from './lib/UpdateDialog.svelte';
+  import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
   import { errorMessage } from './lib/format';
   import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
@@ -43,6 +47,11 @@
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let update = $state<UpdateStatus | null>(null);
+  let updateDialogOpen = $state(false);
+  let updateRestarting = $state(false);
+  let updateUnsubscribe: (() => void) | undefined;
+
   let focusTitleToken = $state(0);
   let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
 
@@ -54,6 +63,7 @@
     if (viewKind === 'unfiled') return '未分類';
     return 'すべてのメモ';
   });
+  const noticeUpdate = $derived(update && hasUpdate(update) ? update : null);
 
   function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
     const byParent = new Map<string, NotebookInfo[]>();
@@ -79,9 +89,11 @@
 
   onMount(() => {
     void boot();
+    void initUpdates();
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     return () => {
+      updateUnsubscribe?.();
       window.removeEventListener('keydown', onGlobalKey);
       window.removeEventListener('focus', onWindowFocus);
     };
@@ -93,6 +105,49 @@
       e.preventDefault();
       if (appState && !showLibraryDialog && !confirm) void newMemo();
     }
+  }
+
+  const UPDATE_EVENT = 'prisma:update';
+  const updateVisibleStates = new Set(['available', 'downloading', 'verifying', 'installing', 'ready', 'error']);
+
+  function hasUpdate(s: UpdateStatus | null): boolean {
+    return !!s && !!s.version && updateVisibleStates.has(s.state);
+  }
+
+  async function initUpdates() {
+    updateUnsubscribe = Events.On(UPDATE_EVENT, (event) => {
+      const next = event.data as UpdateStatus | null;
+      if (next && typeof next === 'object') update = next;
+    });
+    try {
+      update = await AppService.GetUpdateStatus();
+    } catch {
+      return;
+    }
+    // 起動直後は書き始めを妨げないよう、少し待ってから確認する。
+    setTimeout(() => {
+      void AppService.CheckForUpdates().catch(() => {});
+    }, 2500);
+  }
+
+  async function restartToUpdate() {
+    if (!update || update.state !== 'ready' || updateRestarting) return;
+    updateRestarting = true;
+    try {
+      await editorRef?.flush?.();
+      await AppService.RestartToUpdate();
+    } catch (err) {
+      updateRestarting = false;
+      showToast(errorMessage(err));
+    }
+  }
+
+  function retryUpdate() {
+    void AppService.CheckForUpdates().catch((err) => showToast(errorMessage(err)));
+  }
+
+  function closeUpdateDialog() {
+    if (!updateRestarting) updateDialogOpen = false;
   }
 
   async function boot() {
@@ -405,7 +460,13 @@
       onOpenAddLibrary={() => (showLibraryDialog = true)}
       onRemoveLibrary={askRemoveLibrary}
       onCreateNotebook={createNotebook}
-    />
+    >
+      {#snippet footer()}
+        {#if noticeUpdate}
+          <UpdateNotice update={noticeUpdate} onclick={() => (updateDialogOpen = true)} />
+        {/if}
+      {/snippet}
+    </Sidebar>
     <NoteList
       {memos}
       selectedId={selectedMemoId}
@@ -463,6 +524,16 @@
       onCancel={() => {
         if (!confirmBusy) confirm = null;
       }}
+    />
+  {/if}
+
+  {#if updateDialogOpen && update}
+    <UpdateDialog
+      {update}
+      busy={updateRestarting}
+      onRestart={restartToUpdate}
+      onRetry={retryUpdate}
+      onClose={closeUpdateDialog}
     />
   {/if}
 

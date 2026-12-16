@@ -15,12 +15,25 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as core$0 from "./internal/core/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * AddLibraryFromDialog shows the folder picker and adds the chosen folder as
  * a library. It returns nil when the user cancels.
  */
 export function AddLibraryFromDialog(): $CancellablePromise<core$0.LibraryInfo | null> {
     return $Call.ByID(2510842132);
+}
+
+/**
+ * CheckForUpdates starts an update check in the background. When a newer
+ * release exists it is downloaded and verified automatically; changes arrive
+ * as "prisma:update" events.
+ */
+export function CheckForUpdates(): $CancellablePromise<void> {
+    return $Call.ByID(3671876993);
 }
 
 /**
@@ -56,6 +69,13 @@ export function GetMemo(libraryID: string, memoID: string): $CancellablePromise<
  */
 export function GetState(): $CancellablePromise<core$0.State> {
     return $Call.ByID(800887515);
+}
+
+/**
+ * GetUpdateStatus returns the latest update snapshot.
+ */
+export function GetUpdateStatus(): $CancellablePromise<$models.UpdateStatus> {
+    return $Call.ByID(3305052825);
 }
 
 /**
@@ -98,6 +118,14 @@ export function RemoveLibrary(libraryID: string): $CancellablePromise<void> {
  */
 export function RenameNotebook(libraryID: string, notebookID: string, name: string): $CancellablePromise<core$0.NotebookInfo | null> {
     return $Call.ByID(3745012325, libraryID, notebookID, name);
+}
+
+/**
+ * RestartToUpdate replaces the application with the verified update and
+ * relaunches it. The caller should save pending edits first.
+ */
+export function RestartToUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(959835757);
 }
 
 /**

@@ -4,6 +4,7 @@
     LibraryInfo,
     State,
   } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
+  import type { Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
 
   interface Props {
@@ -16,6 +17,7 @@
     onOpenAddLibrary: () => void;
     onRemoveLibrary: (lib: LibraryInfo) => void;
     onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
+    footer?: Snippet;
   }
 
   let {
@@ -28,6 +30,7 @@
     onOpenAddLibrary,
     onRemoveLibrary,
     onCreateNotebook,
+    footer,
   }: Props = $props();
 
   let creating = $state<{ libraryId: string; parentId: string } | null>(null);
@@ -134,6 +137,7 @@
   </div>
 
   <div class="sidebar-foot">
+    {@render footer?.()}
     <button class="add-library" onclick={onOpenAddLibrary}>
       <Plus size={16} aria-hidden="true" /> ライブラリを追加
     </button>
