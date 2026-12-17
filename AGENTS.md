@@ -38,6 +38,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - ブリッジは `internal/bridge` にあり、`127.0.0.1` の 47823〜47832 番を順に試す。`/v1/ping` 以外は初回ペアリングで拡張が生成したトークンを `Authorization: Bearer` に要求する。許可はアプリのダイアログで行い、トークンは端末設定に保存する。Web ページ由来の `Origin` は拒否する。
 - 保存先は端末設定 `webClip` に持ち、設定画面の「ウェブクリップ」から選ぶ。未設定なら最初のライブラリのルートに `Webクリップ` ノートブックを作って保存する。
 - デスクトップ版はウィンドウを閉じてもトレイに常駐し、二重起動では既存のウィンドウを開く。終了はトレイの「終了」か設定画面の「Prismaを終了」から行う。
+- ログイン時の自動起動は初期値で有効。ログイン起動は `--autostart` 付きで行われ、ウィンドウを隠したまま始まる。設定画面の「起動」で切り替え、端末設定の `autostart` に保存する。Linux と Windows は Wails の Autostart を使い、macOS は `--autostart` を渡すため自前の LaunchAgent plist を書く。
 - 拡張を変えたら `cd extension && bun run check && bun run build` も通す。Chrome は `--load-extension` で読み込み、Firefox は一時アドオンとして `dist/firefox` を読み込んで確認する。
 
 ## 構成と約束

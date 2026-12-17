@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -51,12 +52,16 @@ func main() {
 	}
 	svc.startUpdateChecks()
 
+	// Launched from the login item: start with the window hidden and stay in
+	// the background. The tray icon or a normal launch brings the window back.
+	startHidden := desktopSupported() && launchedAtLogin(os.Args)
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Prisma",
 		Width:            1280,
 		Height:           800,
 		MinWidth:         360,
 		MinHeight:        480,
+		Hidden:           startHidden,
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})
@@ -64,6 +69,7 @@ func main() {
 
 	if desktopSupported() {
 		setupDesktopLifecycle(app, win, svc)
+		svc.applyAutostart()
 	}
 
 	if err := app.Run(); err != nil {

@@ -3,6 +3,7 @@
   import { Check, Monitor, Moon, Sun, X } from '@lucide/svelte';
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { WebClipSettings } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
+  import type { AutostartStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
   import { ACCENT_CHOICES, type AppearanceValue } from './appearance';
   import { errorMessage } from './format';
 
@@ -24,6 +25,10 @@
   let clipSaving = $state(false);
   let clipClearing = $state(false);
 
+  let autostart = $state<AutostartStatus | null>(null);
+  let autostartBusy = $state(false);
+  let autostartError = $state('');
+
   const clipKey = $derived.by(() => {
     if (!webClip || !webClip.storedNotebookId) return '';
     return webClip.storedLibraryId + '\n' + webClip.storedNotebookId;
@@ -32,7 +37,29 @@
 
   onMount(() => {
     void loadWebClip();
+    void loadAutostart();
   });
+
+  async function loadAutostart() {
+    try {
+      autostart = await AppService.GetAutostart();
+    } catch (err) {
+      autostartError = errorMessage(err);
+    }
+  }
+
+  async function toggleAutostart() {
+    if (!autostart || autostartBusy || !autostart.supported) return;
+    autostartBusy = true;
+    autostartError = '';
+    try {
+      autostart = await AppService.SetAutostart(!autostart.enabled);
+    } catch (err) {
+      autostartError = errorMessage(err);
+    } finally {
+      autostartBusy = false;
+    }
+  }
 
   async function loadWebClip() {
     try {
@@ -189,6 +216,30 @@
         <p class="error" role="alert">{clipError}</p>
       {/if}
     </section>
+
+    {#if autostart && autostart.supported}
+      <section>
+        <h3>起動</h3>
+        <div class="field">
+          <span class="field-label" id="autostart-label">ログイン時に自動で起動</span>
+          <button
+            class="switch"
+            class:on={autostart.enabled}
+            role="switch"
+            aria-checked={autostart.enabled}
+            aria-labelledby="autostart-label"
+            disabled={autostartBusy}
+            onclick={() => void toggleAutostart()}
+          >
+            <span class="knob"></span>
+          </button>
+        </div>
+        <p class="caption">オンにすると、OSにログインしたときにウィンドウを表示せずバックグラウンドで起動します。</p>
+        {#if autostartError}
+          <p class="error" role="alert">{autostartError}</p>
+        {/if}
+      </section>
+    {/if}
 
     <section class="about">
       <h3>この端末</h3>
@@ -384,6 +435,40 @@
     margin: 12px 0 0;
     font-size: 11.5px;
     color: var(--text-tertiary);
+  }
+
+  .switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 0.16s ease;
+  }
+
+  .switch.on {
+    background: var(--accent);
+  }
+
+  .switch .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--on-accent);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.16s var(--ease-out);
+  }
+
+  .switch.on .knob {
+    transform: translateX(16px);
+  }
+
+  .switch:disabled {
+    opacity: 0.55;
   }
 
   .select {

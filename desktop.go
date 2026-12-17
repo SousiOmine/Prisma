@@ -21,10 +21,11 @@ var trayIconPNG []byte
 // window only hides it, so the browser extension bridge stays reachable.
 var quitRequested atomic.Bool
 
-// desktopSupported reports whether the background lifecycle and the browser
-// bridge apply on this platform. Android manages app lifetime itself.
+// desktopSupported reports whether the background lifecycle, the login item
+// and the browser bridge apply on this platform. Mobile systems manage app
+// lifetime themselves.
 func desktopSupported() bool {
-	return runtime.GOOS != "android"
+	return runtime.GOOS != "android" && runtime.GOOS != "ios"
 }
 
 // desktopSingleInstance makes a second launch bring back the window of the

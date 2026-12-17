@@ -52,6 +52,9 @@ type Settings struct {
 	LastLibraryID string       `json:"lastLibraryId,omitempty"`
 	Appearance    Appearance   `json:"appearance"`
 	WebClip       WebClip      `json:"webClip"`
+	// Autostart is the login autostart preference. Nil means the default,
+	// which is on, so settings files written before this field keep working.
+	Autostart *bool `json:"autostart,omitempty"`
 }
 
 // Device is the opened per-device configuration.
