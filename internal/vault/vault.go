@@ -4,6 +4,8 @@
 package vault
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +33,9 @@ const (
 	NotebookMetaName = ".notebook.json"
 	// TrashDirName is the folder under .prisma that receives deleted memos.
 	TrashDirName = "trash"
+	// AttachmentsDirName is the folder under .prisma that holds
+	// content-addressed attachments such as images saved from web pages.
+	AttachmentsDirName = "attachments"
 	// MemoExt is the extension of memo files.
 	MemoExt = ".html"
 	// SchemaVersion is the version of the library format this build writes.
@@ -286,6 +292,37 @@ func (l *Library) TrashMemo(relPath string) (string, error) {
 		return "", err
 	}
 	if err := os.Remove(l.Abs(relPath)); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+// AttachmentNamePattern matches the "<sha256>.<ext>" names stored under
+// .prisma/attachments.
+var AttachmentNamePattern = regexp.MustCompile(`^[0-9a-f]{64}\.[a-z0-9]{1,8}$`)
+
+// AttachmentPath returns the absolute path of an attachment in this library.
+func (l *Library) AttachmentPath(name string) string {
+	return filepath.Join(l.Root, PrismaDirName, AttachmentsDirName, name)
+}
+
+// SaveAttachment writes data under .prisma/attachments/<sha256>.<ext> and
+// returns the attachment name. The same content is stored only once.
+func (l *Library) SaveAttachment(data []byte, ext string) (string, error) {
+	ext = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ext), "."))
+	if ext == "" {
+		ext = "bin"
+	}
+	sum := sha256.Sum256(data)
+	name := hex.EncodeToString(sum[:]) + "." + ext
+	dst := l.AttachmentPath(name)
+	if _, err := os.Stat(dst); err == nil {
+		return name, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if _, err := writeFileAtomic(dst, data); err != nil {
 		return "", err
 	}
 	return name, nil

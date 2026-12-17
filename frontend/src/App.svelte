@@ -64,6 +64,10 @@
   let updateRestarting = $state(false);
   let updateUnsubscribe: (() => void) | undefined;
 
+  let shareUnsubscribe: (() => void) | undefined;
+  let sharedBusy = $state(false);
+  let pendingShare = $state<{ text: string; subject?: string } | null>(null);
+
   let focusTitleToken = $state(0);
   let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
 
@@ -116,11 +120,20 @@
     syncNarrow();
     mq.addEventListener('change', syncNarrow);
     const unwatchTheme = watchSystemTheme(() => syncTheme());
+    shareUnsubscribe = Events.On('prisma:share', (event) => {
+      const data = event.data as { text?: string; subject?: string } | null;
+      if (data && typeof data.text === 'string' && data.text.trim()) {
+        void applyShare({ text: data.text, subject: typeof data.subject === 'string' ? data.subject : undefined });
+      }
+    });
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('resize', refreshSafeArea);
+    window.__prismaAndroidBack = androidBack;
     return () => {
+      delete window.__prismaAndroidBack;
       updateUnsubscribe?.();
+      shareUnsubscribe?.();
       mq.removeEventListener('change', syncNarrow);
       unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);
@@ -132,6 +145,55 @@
   $effect(() => {
     syncTheme();
   });
+
+  // Android の戻る操作。開いているダイアログやメニューを閉じ、サイドバー →
+  // エディタ → 一覧の順に戻る。どれも当てはまらないときは 'unhandled' を返し、
+  // ネイティブ側の既定動作（アプリを閉じる）に任せる。
+  function androidBack(): 'handled' | 'unhandled' {
+    if (settingsOpen) {
+      settingsOpen = false;
+      return 'handled';
+    }
+    if (showLibraryDialog) {
+      showLibraryDialog = false;
+      return 'handled';
+    }
+    if (confirm) {
+      if (!confirmBusy) confirm = null;
+      return 'handled';
+    }
+    if (updateDialogOpen) {
+      if (!updateRestarting) updateDialogOpen = false;
+      return 'handled';
+    }
+    if (moveTargetId) {
+      if (!moveBusy) moveTargetId = '';
+      return 'handled';
+    }
+
+    // 子コンポーネントのメニューやダイアログは Escape で閉じる。
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(esc);
+    if (esc.defaultPrevented) return 'handled';
+
+    if (narrow && mobileNavOpen) {
+      mobileNavOpen = false;
+      return 'handled';
+    }
+    if (currentMemo) {
+      void closeMobileEditor();
+      return 'handled';
+    }
+    if (searchQuery.trim()) {
+      handleQuery('');
+      return 'handled';
+    }
+    if (viewKind !== 'all') {
+      void handleSelectView(activeLibraryId, 'all');
+      return 'handled';
+    }
+    return 'unhandled';
+  }
 
   function syncTheme() {
     applyAppearance(appearance);
@@ -237,6 +299,7 @@
     notebooks = [];
     memos = [];
     await refreshLibrary();
+    flushPendingShare();
   }
 
   async function refreshLibrary() {
@@ -345,6 +408,44 @@
     } finally {
       if (seq === memoSeq) memoLoading = false;
     }
+  }
+
+  // 共有メニューから渡されたテキストや URL を 1 件のメモにする。URL なら
+  // ページの本文と画像を Go 側で取得して保存する。
+  async function applyShare(input: { text: string; subject?: string }) {
+    if (sharedBusy) return;
+    if (!appState || !activeLibraryId) {
+      pendingShare = input;
+      showToast('ライブラリを作ると共有された内容を保存します');
+      return;
+    }
+    pendingShare = null;
+    sharedBusy = true;
+    showToast('共有された内容をメモにしています…');
+    try {
+      const notebookId = viewKind === 'notebook' ? viewNotebookId : '';
+      const d = await AppService.ClipShared(activeLibraryId, notebookId, input.text, input.subject ?? '');
+      if (!d) return;
+      if (searchQuery.trim()) searchQuery = '';
+      await loadMemos();
+      selectedMemoId = d.id;
+      currentMemo = d;
+      memoSeq++;
+      memoLoading = false;
+      showToast('共有された内容をメモにしました');
+      void loadNotebooks();
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      sharedBusy = false;
+    }
+  }
+
+  function flushPendingShare() {
+    if (!pendingShare || !activeLibraryId) return;
+    const p = pendingShare;
+    pendingShare = null;
+    void applyShare(p);
   }
 
   async function newMemo() {

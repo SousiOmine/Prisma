@@ -90,6 +90,12 @@ public class MainActivity extends AppCompatActivity {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
+    // Text shared into Prisma from another app (ACTION_SEND). It is held
+    // until the page has loaded, then emitted as the "prisma:share" event.
+    private String pendingShareText;
+    private String pendingShareSubject;
+    private boolean pageReady = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -107,6 +113,44 @@ public class MainActivity extends AppCompatActivity {
 
         // Load the application
         loadApplication();
+
+        // The app may have been started by the system share sheet.
+        deliverShareIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        deliverShareIntent(intent);
+    }
+
+    /** Reads an ACTION_SEND text intent and queues its text for the frontend. */
+    private void deliverShareIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String type = intent.getType();
+        if (type == null || !type.startsWith("text/")) return;
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (text == null || text.trim().isEmpty()) return;
+        pendingShareText = text;
+        pendingShareSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        emitPendingShare();
+    }
+
+    private void emitPendingShare() {
+        if (!pageReady || bridge == null || pendingShareText == null) return;
+        String text = pendingShareText;
+        String subject = pendingShareSubject;
+        pendingShareText = null;
+        pendingShareSubject = null;
+        try {
+            JSONObject json = new JSONObject();
+            json.put("text", text);
+            if (subject != null && !subject.isEmpty()) json.put("subject", subject);
+            bridge.emitEvent("prisma:share", json.toString());
+        } catch (Exception e) {
+            Log.e(TAG, "prisma:share: " + e.getMessage());
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -223,6 +267,8 @@ public class MainActivity extends AppCompatActivity {
                 super.onPageFinished(view, url);
                 if (DEBUG) Log.d(TAG, "Page loaded: " + url);
                 bridge.onPageFinished(url);
+                pageReady = true;
+                emitPendingShare();
                 // Now that JS listeners are mounted, push a snapshot of the
                 // current battery / network / theme so the UI starts populated.
                 emitSystemSnapshot();
@@ -937,6 +983,24 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (webView == null) {
+            super.onBackPressed();
+            return;
+        }
+        // Let the web app handle the back gesture first: it closes dialogs and
+        // menus, leaves the editor for the list and closes the sidebar. The
+        // page installs window.__prismaAndroidBack and answers "handled" when
+        // it consumed the gesture.
+        webView.evaluateJavascript(
+                "(function(){try{return window.__prismaAndroidBack?window.__prismaAndroidBack():'unhandled';}catch(e){return 'unhandled';}})()",
+                value -> {
+                    if (!"\"handled\"".equals(value)) {
+                        defaultBack();
+                    }
+                });
+    }
+
+    private void defaultBack() {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {

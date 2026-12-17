@@ -3,6 +3,7 @@
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import { TaskItem, TaskList } from '@tiptap/extension-list';
+  import { Image } from '@tiptap/extension-image';
   import { TableKit } from '@tiptap/extension-table';
   import { Placeholder } from '@tiptap/extensions';
   import {
@@ -97,6 +98,7 @@
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: true } }),
+        Image.configure({}),
         TableCellMenu,
         Placeholder.configure({ placeholder: 'ここに書き留める…' }),
       ],

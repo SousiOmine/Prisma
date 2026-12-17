@@ -137,6 +137,12 @@ func (s *AppService) SaveMemo(libraryID, memoID, title, bodyHTML string) (*core.
 	return s.core.SaveMemo(libraryID, memoID, title, bodyHTML)
 }
 
+// ClipShared creates a memo from text shared into Prisma. When the text
+// contains a URL, the page's title, text and images are fetched and saved.
+func (s *AppService) ClipShared(libraryID, notebookID, text, subject string) (*core.MemoDetail, error) {
+	return s.core.ClipShared(libraryID, notebookID, text, subject)
+}
+
 // TrashMemo moves a memo to the library's trash folder.
 func (s *AppService) TrashMemo(libraryID, memoID string) error {
 	return s.core.TrashMemo(libraryID, memoID)
