@@ -32,6 +32,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
@@ -110,6 +111,17 @@ public class MainActivity extends AppCompatActivity {
 
         // Set up WebView
         setupWebView();
+
+        // Route the back gesture through the AndroidX dispatcher. On Android
+        // 16 the predictive back gesture no longer calls onBackPressed(), so
+        // an override there would never run and back would finish the app
+        // even from the editor.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        });
 
         // Load the application
         loadApplication();
@@ -981,16 +993,16 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    @Override
-    public void onBackPressed() {
+    // Asks the web app to consume the back gesture first: it closes dialogs and
+    // menus, leaves the editor for the list and closes the sidebar. The page
+    // installs window.__prismaAndroidBack and answers "handled" when it
+    // consumed the gesture. Otherwise the WebView history or the activity's
+    // default back (finish) runs.
+    private void handleBack() {
         if (webView == null) {
-            super.onBackPressed();
+            finish();
             return;
         }
-        // Let the web app handle the back gesture first: it closes dialogs and
-        // menus, leaves the editor for the list and closes the sidebar. The
-        // page installs window.__prismaAndroidBack and answers "handled" when
-        // it consumed the gesture.
         webView.evaluateJavascript(
                 "(function(){try{return window.__prismaAndroidBack?window.__prismaAndroidBack():'unhandled';}catch(e){return 'unhandled';}})()",
                 value -> {
@@ -1003,8 +1015,8 @@ public class MainActivity extends AppCompatActivity {
     private void defaultBack() {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
-        } else {
-            super.onBackPressed();
+        } else if (!isFinishing()) {
+            finish();
         }
     }
 }
