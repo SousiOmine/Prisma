@@ -69,8 +69,6 @@
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
-
-    <p class="note">メモはこの端末のフォルダにHTMLファイルとして保存されます。</p>
   </div>
 </div>
 
@@ -211,11 +209,5 @@
     margin: 12px 0 0;
     font-size: 12.5px;
     color: var(--accent-ink);
-  }
-
-  .note {
-    margin: 26px 0 0;
-    font-size: 11.5px;
-    color: var(--text-tertiary);
   }
 </style>
