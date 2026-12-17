@@ -17,6 +17,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		CreatedAt: created,
 		UpdatedAt: updated,
 		BodyHTML:  "<h2>見出し</h2><p>本文 &amp; <strong>強調</strong></p>",
+		SourceURL: "https://example.com/page?a=1&b=2",
 	}
 	got, err := Decode(Encode(doc))
 	if err != nil {
@@ -33,6 +34,9 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	}
 	if got.BodyHTML != doc.BodyHTML {
 		t.Fatalf("body = %q, want %q", got.BodyHTML, doc.BodyHTML)
+	}
+	if got.SourceURL != doc.SourceURL {
+		t.Fatalf("source = %q, want %q", got.SourceURL, doc.SourceURL)
 	}
 	// Encoding the decoded document again is byte-for-byte stable.
 	if a, b := string(Encode(doc)), string(Encode(got)); a != b {

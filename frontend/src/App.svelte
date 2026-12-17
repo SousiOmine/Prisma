@@ -16,6 +16,7 @@
   import LibraryDialog from './lib/LibraryDialog.svelte';
   import MoveNotebookDialog from './lib/MoveNotebookDialog.svelte';
   import NoteList from './lib/NoteList.svelte';
+  import PairDialog from './lib/PairDialog.svelte';
   import SettingsDialog from './lib/SettingsDialog.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
@@ -67,6 +68,12 @@
   let shareUnsubscribe: (() => void) | undefined;
   let sharedBusy = $state(false);
   let pendingShare = $state<{ text: string; subject?: string } | null>(null);
+
+  let platform = $state('');
+  let pairRequests = $state<{ id: string; client: string }[]>([]);
+  let pairBusy = $state(false);
+  let pairUnsubscribe: (() => void) | undefined;
+  let quitUnsubscribe: (() => void) | undefined;
 
   let focusTitleToken = $state(0);
   let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
@@ -126,6 +133,12 @@
         void applyShare({ text: data.text, subject: typeof data.subject === 'string' ? data.subject : undefined });
       }
     });
+    void loadPlatform();
+    void loadPendingPairs();
+    pairUnsubscribe = Events.On('prisma:pair-request', (event) => addPairRequest(event.data));
+    quitUnsubscribe = Events.On('prisma:quit-request', () => {
+      void quitAfterFlush();
+    });
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('resize', refreshSafeArea);
@@ -134,6 +147,8 @@
       delete window.__prismaAndroidBack;
       updateUnsubscribe?.();
       shareUnsubscribe?.();
+      pairUnsubscribe?.();
+      quitUnsubscribe?.();
       mq.removeEventListener('change', syncNarrow);
       unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);
@@ -164,6 +179,10 @@
     }
     if (updateDialogOpen) {
       if (!updateRestarting) updateDialogOpen = false;
+      return 'handled';
+    }
+    if (pairRequests.length) {
+      if (!pairBusy) void answerPair(false);
       return 'handled';
     }
     if (moveTargetId) {
@@ -669,6 +688,59 @@
       toast = '';
     }, 3600);
   }
+
+  async function loadPlatform() {
+    try {
+      platform = await AppService.Platform();
+    } catch {
+      // 取得できなくても画面は動かす。
+    }
+  }
+
+  function addPairRequest(data: unknown) {
+    const d = data as { id?: unknown; client?: unknown } | null;
+    if (!d || typeof d.id !== 'string' || !d.id) return;
+    if (pairRequests.some((p) => p.id === d.id)) return;
+    const client = typeof d.client === 'string' && d.client ? d.client : 'ブラウザ拡張';
+    pairRequests = [...pairRequests, { id: d.id, client }];
+  }
+
+  async function loadPendingPairs() {
+    try {
+      const pending = (await AppService.PendingPairRequests()) ?? [];
+      for (const p of pending) addPairRequest(p);
+    } catch {
+      // ブラウザ連携が無い環境では何もしない。
+    }
+  }
+
+  async function answerPair(allow: boolean) {
+    const req = pairRequests[0];
+    if (!req || pairBusy) return;
+    pairBusy = true;
+    try {
+      await AppService.AnswerPairRequest(req.id, allow);
+      pairRequests = pairRequests.slice(1);
+    } catch (err) {
+      pairRequests = pairRequests.slice(1);
+      showToast(errorMessage(err));
+    } finally {
+      pairBusy = false;
+    }
+  }
+
+  async function quitAfterFlush() {
+    try {
+      await editorRef?.flush?.();
+    } catch {
+      // 保存できなくても終了は続ける。
+    }
+    try {
+      await AppService.QuitApp();
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }
 </script>
 
 {#if booting}
@@ -753,7 +825,9 @@
       configDir={appState.configDir}
       dataDir={appState.dataDir}
       {version}
+      canQuit={platform !== '' && platform !== 'android'}
       onChange={changeAppearance}
+      onQuit={quitAfterFlush}
       onClose={() => (settingsOpen = false)}
     />
   {/if}
@@ -798,6 +872,15 @@
       onRestart={restartToUpdate}
       onRetry={retryUpdate}
       onClose={closeUpdateDialog}
+    />
+  {/if}
+
+  {#if pairRequests.length}
+    <PairDialog
+      client={pairRequests[0].client}
+      busy={pairBusy}
+      onAllow={() => void answerPair(true)}
+      onDeny={() => void answerPair(false)}
     />
   {/if}
 

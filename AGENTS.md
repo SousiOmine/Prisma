@@ -19,7 +19,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 ## データの決まり
 
 - 1 メモは 1 つの HTML ファイル。`<uuidv7>.html`。タイトルは `<title>` だけに持ち、ファイル名と分離する。
-- meta は `prisma:id`、`prisma:created`、`prisma:updated`、`prisma:tag`。本文は `<body>` 内の HTML をそのまま保存する。
+- meta は `prisma:id`、`prisma:created`、`prisma:updated`、`prisma:tag`。ウェブクリップには元 URL を `prisma:source` に入れる。本文は `<body>` 内の HTML をそのまま保存する。
 - ライブラリは `.prisma/library.json` のあるフォルダ。サブフォルダがノートブックで `.notebook.json` を持つ。フォルダ名が表示名。1 メモの所属は 0〜1。
 - ゴミ箱は `.prisma/trash/`。添付は `.prisma/attachments/<sha256>.<ext>` に内容ハッシュで一元管理。メモ間リンクは同一ライブラリ内の UUID 参照とバックリンク。
 - 同じ ID のメモが複数あれば上書きせず両方残す。書き込みは一時ファイルを作ってから rename する。
@@ -30,6 +30,15 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - 配布は GitHub Releases。`v<version>` タグを push すると `.github/workflows/release.yml` が OS 別の成果物と `SHA256SUMS` を作って公開する。バージョンは `version.txt` を正とし、ワークフローがタグから注入する。
 - 成果物は `prisma_<platform>_<arch>.zip` か `.tar.gz` で、中身はトップレベルに実行ファイル 1 つ。macOS は `prisma.app` を zip にしたもの。形式は `pkg/updater` の抽出条件に合わせる。
 - アプリ内更新は Wails の `pkg/updater` と GitHub provider。起動後と 6 時間ごとに確認し、見つかれば自動でダウンロードと検証まで行う。適用は利用者の確認後。状態は `prisma:update` イベントで画面に届く。
+
+## ブラウザ拡張
+
+- `extension/` は Chrome と Firefox の Manifest V3 拡張。同じ TypeScript から `bun run build` で `dist/chrome` と `dist/firefox` を作る。権限は `activeTab`、`scripting`、`storage`、`contextMenus`、`alarms` と `http://127.0.0.1/*` だけにする。
+- 拡張は表示中の DOM から URL・タイトル・本文 HTML を取り、`127.0.0.1` のブリッジへ POST する。アプリ側は既存の Web クリップ抽出でメモにし、画像を添付に保存する。HTML が空でもリンクとタイトルのメモになる。
+- ブリッジは `internal/bridge` にあり、`127.0.0.1` の 47823〜47832 番を順に試す。`/v1/ping` 以外は初回ペアリングで拡張が生成したトークンを `Authorization: Bearer` に要求する。許可はアプリのダイアログで行い、トークンは端末設定に保存する。Web ページ由来の `Origin` は拒否する。
+- 保存先は端末設定 `webClip` に持ち、設定画面の「ウェブクリップ」から選ぶ。未設定なら最初のライブラリのルートに `Webクリップ` ノートブックを作って保存する。
+- デスクトップ版はウィンドウを閉じてもトレイに常駐し、二重起動では既存のウィンドウを開く。終了はトレイの「終了」か設定画面の「Prismaを終了」から行う。
+- 拡張を変えたら `cd extension && bun run check && bun run build` も通す。Chrome は `--load-extension` で読み込み、Firefox は一時アドオンとして `dist/firefox` を読み込んで確認する。
 
 ## 構成と約束
 

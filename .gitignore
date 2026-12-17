@@ -10,6 +10,10 @@ frontend/bindings/
 build/windows/icon.ico
 build/darwin/icons.icns
 
+# ブラウザ拡張のビルド出力と依存
+extension/dist
+extension/node_modules
+
 # Android build outputs (see build/android/Taskfile.yml)
 build/android/gen/
 build/android/overlay.json

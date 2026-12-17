@@ -2,22 +2,36 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/SousiOmine/Prisma/internal/bridge"
 	"github.com/SousiOmine/Prisma/internal/core"
+)
+
+const (
+	// pairRequestEvent asks the frontend to show the browser connection dialog.
+	pairRequestEvent = "prisma:pair-request"
+	// quitRequestEvent tells the frontend to save open edits before quitting.
+	quitRequestEvent = "prisma:quit-request"
 )
 
 // AppService is the single Wails service object. Its exported methods become
 // the frontend's TypeScript bindings (frontend/bindings/…/AppService).
 type AppService struct {
-	core *core.Core
-	app  *application.App
+	core   *core.Core
+	app    *application.App
+	win    *application.WebviewWindow
+	bridge *bridge.Server
 
 	updateMu     sync.Mutex
 	updateStatus UpdateStatus
 	updateFlow   sync.Mutex
+
+	quitOnce sync.Once
 }
 
 // NewAppService wraps the core for Wails.
@@ -27,6 +41,102 @@ func NewAppService(c *core.Core) *AppService {
 
 func (s *AppService) attach(app *application.App) {
 	s.app = app
+}
+
+func (s *AppService) attachWindow(win *application.WebviewWindow) {
+	s.win = win
+}
+
+// showWindow brings the main window back from the tray or the background.
+func (s *AppService) showWindow() {
+	if s.win == nil {
+		return
+	}
+	s.win.Show()
+	s.win.UnMinimise()
+	s.win.Focus()
+}
+
+// startBridge opens the loopback API that browser extensions talk to.
+func (s *AppService) startBridge() error {
+	srv, err := bridge.Start(s.core, appVersion(), func(req bridge.PairRequest) {
+		s.showWindow()
+		if s.app != nil {
+			s.app.Event.Emit(pairRequestEvent, req)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	s.bridge = srv
+	return nil
+}
+
+// GetWebClipSettings returns the notebook that receives browser clips and
+// the notebooks it can be changed to.
+func (s *AppService) GetWebClipSettings() (core.WebClipSettings, error) {
+	return s.core.WebClipSettings()
+}
+
+// SetWebClipDestination changes the notebook that receives browser clips.
+// Empty strings restore the default "Webクリップ" notebook.
+func (s *AppService) SetWebClipDestination(libraryID, notebookID string) (core.WebClipSettings, error) {
+	return s.core.SetWebClipDestination(libraryID, notebookID)
+}
+
+// ClearWebClipTokens disconnects every paired browser extension.
+func (s *AppService) ClearWebClipTokens() (core.WebClipSettings, error) {
+	if err := s.core.ClearWebClipTokens(); err != nil {
+		return core.WebClipSettings{}, err
+	}
+	return s.core.WebClipSettings()
+}
+
+// PendingPairRequests lists browser connection requests waiting for an answer.
+func (s *AppService) PendingPairRequests() []bridge.PairRequest {
+	if s.bridge == nil {
+		return []bridge.PairRequest{}
+	}
+	return s.bridge.Pending()
+}
+
+// AnswerPairRequest allows or refuses a browser extension's connection
+// request. Allowing stores the token the extension generated.
+func (s *AppService) AnswerPairRequest(id string, allow bool) error {
+	if s.bridge == nil {
+		return errors.New("この端末ではブラウザ連携に対応していません")
+	}
+	if !s.bridge.Decide(id, allow) {
+		return errors.New("接続要求の有効期限が切れました。ブラウザの拡張アイコンからもう一度接続してください")
+	}
+	return nil
+}
+
+// requestQuitFromTray asks the frontend to save open edits and then quit.
+// The timer makes sure a hidden or busy frontend cannot block quitting.
+func (s *AppService) requestQuitFromTray() {
+	if s.app != nil {
+		s.app.Event.Emit(quitRequestEvent, nil)
+	}
+	time.AfterFunc(1500*time.Millisecond, s.quitNow)
+}
+
+// QuitApp quits Prisma, including while it lives in the background.
+func (s *AppService) QuitApp() {
+	s.quitNow()
+}
+
+func (s *AppService) quitNow() {
+	s.quitOnce.Do(func() {
+		if s.app != nil {
+			s.app.Quit()
+		}
+	})
+}
+
+// Platform returns the operating system name: windows, darwin, linux or android.
+func (s *AppService) Platform() string {
+	return runtime.GOOS
 }
 
 // GetState returns the registered libraries and device folders.

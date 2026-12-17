@@ -24,7 +24,7 @@ func main() {
 
 	svc := NewAppService(c)
 
-	app := application.New(application.Options{
+	opts := application.Options{
 		Name:        "Prisma",
 		Description: "即時に書き留めるメモアプリ",
 		Services: []application.Service{
@@ -34,16 +34,24 @@ func main() {
 			Handler: withAttachments(c, application.AssetFileServerFS(assets)),
 		},
 		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
-	})
+	}
+	if desktopSupported() {
+		opts.SingleInstance = desktopSingleInstance(svc)
+		opts.ShouldQuit = func() bool {
+			quitRequested.Store(true)
+			return true
+		}
+	}
+	app := application.New(opts)
 	svc.attach(app)
 	if err := svc.setupUpdater(); err != nil {
 		log.Fatal(err)
 	}
 	svc.startUpdateChecks()
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Prisma",
 		Width:            1280,
 		Height:           800,
@@ -52,6 +60,11 @@ func main() {
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})
+	svc.attachWindow(win)
+
+	if desktopSupported() {
+		setupDesktopLifecycle(app, win, svc)
+	}
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

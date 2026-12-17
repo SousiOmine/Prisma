@@ -12,6 +12,7 @@
 //	<meta name="prisma:created" content="2026-12-16T12:00:00Z">
 //	<meta name="prisma:updated" content="2026-12-16T12:00:00Z">
 //	<meta name="prisma:tag" content="仕事">
+//	<meta name="prisma:source" content="https://example.com/page">
 //	</head>
 //	<body><p>本文</p></body>
 //	</html>
@@ -35,6 +36,7 @@ const (
 	MetaCreated     = "prisma:created"
 	MetaUpdated     = "prisma:updated"
 	MetaTag         = "prisma:tag"
+	MetaSource      = "prisma:source"
 	MetaTrashedFrom = "prisma:trashed-from"
 )
 
@@ -49,6 +51,9 @@ type Document struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	TrashedFrom string
+	// SourceURL is the page a web clip was taken from. It stays with the
+	// memo so later features can find clips of the same URL.
+	SourceURL string
 
 	// BodyHTML is the inner HTML of <body>, without leading or trailing
 	// whitespace.
@@ -94,6 +99,8 @@ func Decode(data []byte) (*Document, error) {
 					}
 				case MetaTrashedFrom:
 					doc.TrashedFrom = content
+				case MetaSource:
+					doc.SourceURL = content
 				}
 			case "body":
 				body = n
@@ -138,6 +145,9 @@ func Encode(d *Document) []byte {
 	}
 	if d.TrashedFrom != "" {
 		writeMeta(&b, MetaTrashedFrom, d.TrashedFrom)
+	}
+	if d.SourceURL != "" {
+		writeMeta(&b, MetaSource, d.SourceURL)
 	}
 	b.WriteString("</head>\n<body>")
 	b.WriteString(strings.TrimSpace(d.BodyHTML))

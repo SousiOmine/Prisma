@@ -1,17 +1,81 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Check, Monitor, Moon, Sun, X } from '@lucide/svelte';
+  import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
+  import type { WebClipSettings } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { ACCENT_CHOICES, type AppearanceValue } from './appearance';
+  import { errorMessage } from './format';
 
   interface Props {
     appearance: AppearanceValue;
     configDir: string;
     dataDir: string;
     version: string;
+    canQuit: boolean;
     onChange: (next: AppearanceValue) => void;
+    onQuit: () => void;
     onClose: () => void;
   }
 
-  let { appearance, configDir, dataDir, version, onChange, onClose }: Props = $props();
+  let { appearance, configDir, dataDir, version, canQuit, onChange, onQuit, onClose }: Props = $props();
+
+  let webClip = $state<WebClipSettings | null>(null);
+  let clipError = $state('');
+  let clipSaving = $state(false);
+  let clipClearing = $state(false);
+
+  const clipKey = $derived.by(() => {
+    if (!webClip || !webClip.storedNotebookId) return '';
+    return webClip.storedLibraryId + '\n' + webClip.storedNotebookId;
+  });
+  const multiLibrary = $derived.by(() => new Set((webClip?.choices ?? []).map((c) => c.libraryId)).size > 1);
+
+  onMount(() => {
+    void loadWebClip();
+  });
+
+  async function loadWebClip() {
+    try {
+      webClip = await AppService.GetWebClipSettings();
+    } catch (err) {
+      clipError = errorMessage(err);
+    }
+  }
+
+  function choiceLabel(c: { libraryName: string; relPath: string }): string {
+    return multiLibrary ? `${c.libraryName} / ${c.relPath}` : c.relPath;
+  }
+
+  async function changeDestination(raw: string) {
+    if (!webClip || clipSaving) return;
+    const sep = raw.indexOf('\n');
+    const libraryID = sep >= 0 ? raw.slice(0, sep) : '';
+    const notebookID = sep >= 0 ? raw.slice(sep + 1) : '';
+    clipSaving = true;
+    clipError = '';
+    try {
+      webClip = await AppService.SetWebClipDestination(libraryID, notebookID);
+    } catch (err) {
+      clipError = errorMessage(err);
+      // 失敗したら選択欄を保存済みの値へ戻す。
+      if (webClip) webClip = { ...webClip };
+    } finally {
+      clipSaving = false;
+    }
+  }
+
+  async function clearTokens() {
+    if (!webClip || clipClearing) return;
+    clipClearing = true;
+    clipError = '';
+    try {
+      webClip = await AppService.ClearWebClipTokens();
+    } catch (err) {
+      clipError = errorMessage(err);
+    } finally {
+      clipClearing = false;
+    }
+  }
 
   const themes = [
     { value: 'light', label: 'ライト', icon: Sun },
@@ -92,6 +156,40 @@
       </div>
     </section>
 
+    <section>
+      <h3>ウェブクリップ</h3>
+
+      <div class="field">
+        <label class="field-label" for="clip-destination">保存先</label>
+        <select
+          id="clip-destination"
+          class="select"
+          value={clipKey}
+          disabled={!webClip || clipSaving}
+          onchange={(e) => void changeDestination(e.currentTarget.value)}
+        >
+          <option value="">Webクリップ（既定）</option>
+          {#each webClip?.choices ?? [] as c (c.libraryId + '\n' + c.notebookId)}
+            <option value={c.libraryId + '\n' + c.notebookId}>{choiceLabel(c)}</option>
+          {/each}
+        </select>
+      </div>
+      <p class="caption">
+        ブラウザ拡張で保存したページの保存先です。既定では「Webクリップ」ノートブックを自動作成して保存します。
+      </p>
+      {#if webClip && webClip.pairedCount > 0}
+        <div class="paired-row">
+          <span>接続中のブラウザ {webClip.pairedCount}件</span>
+          <button class="text-button" onclick={() => void clearTokens()} disabled={clipClearing}>
+            {clipClearing ? '解除中…' : '接続を解除'}
+          </button>
+        </div>
+      {/if}
+      {#if clipError}
+        <p class="error" role="alert">{clipError}</p>
+      {/if}
+    </section>
+
     <section class="about">
       <h3>この端末</h3>
       <dl>
@@ -109,6 +207,12 @@
         </div>
       </dl>
       <p class="caption">外観の設定はこの端末だけに保存されます。</p>
+      {#if canQuit}
+        <div class="quit-row">
+          <button class="quit-button" onclick={onQuit}>Prismaを終了</button>
+          <span class="caption">ウィンドウを閉じてもバックグラウンドで動き続けます。</span>
+        </div>
+      {/if}
     </section>
   </div>
 </div>
@@ -280,6 +384,76 @@
     margin: 12px 0 0;
     font-size: 11.5px;
     color: var(--text-tertiary);
+  }
+
+  .select {
+    min-width: 0;
+    max-width: 250px;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-field);
+    color: var(--text);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+  }
+
+  .select:disabled {
+    opacity: 0.55;
+  }
+
+  .paired-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .text-button {
+    padding: 4px 6px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--accent-ink);
+  }
+
+  .text-button:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .error {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--accent-ink);
+  }
+
+  .quit-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .quit-row .caption {
+    margin: 0;
+  }
+
+  .quit-button {
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .quit-button:hover {
+    background: var(--bg-hover);
+    color: var(--text);
   }
 
   @media (max-width: 840px) {

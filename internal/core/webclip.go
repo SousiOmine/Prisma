@@ -227,7 +227,13 @@ func clipWebPage(op *openedLibrary, notebookRel, target, subject string) (string
 	if title == "" {
 		title = hostLabel(target)
 	}
+	return title, clipBodyHTML(op, notebookRel, target, page)
+}
 
+// clipBodyHTML builds the memo body of a clipped page: the source link, the
+// description, readable text blocks and downloaded images. The browser
+// extension bridge calls this with HTML captured from the page.
+func clipBodyHTML(op *openedLibrary, notebookRel, target string, page *clipPage) string {
 	depth := 0
 	if notebookRel != "" {
 		depth = strings.Count(notebookRel, "/") + 1
@@ -246,7 +252,7 @@ func clipWebPage(op *openedLibrary, notebookRel, target, subject string) (string
 		src := prefix + vault.PrismaDirName + "/" + vault.AttachmentsDirName + "/" + im.name
 		b.WriteString("<img src=\"" + stdhtml.EscapeString(src) + "\" alt=\"" + stdhtml.EscapeString(im.alt) + "\">")
 	}
-	return title, b.String()
+	return b.String()
 }
 
 func writeClipBlocks(b *strings.Builder, blocks []clipBlock) {
