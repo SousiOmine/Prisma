@@ -3,7 +3,7 @@
   import { ArrowLeft, Check, ChevronRight, Globe, Monitor, Moon, Palette, Power, Sun, X } from '@lucide/svelte';
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { WebClipSettings } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import type { AutostartStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
+  import type { AutostartStatus, UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
   import { ACCENT_CHOICES, type AppearanceValue } from './appearance';
   import { errorMessage } from './format';
 
@@ -13,12 +13,31 @@
     dataDir: string;
     version: string;
     canQuit: boolean;
+    update: UpdateStatus | null;
+    updatesSupported: boolean;
+    updateBusy: boolean;
     onChange: (next: AppearanceValue) => void;
     onQuit: () => void;
+    onCheckUpdate: () => void;
+    onRestartUpdate: () => void;
     onClose: () => void;
   }
 
-  let { appearance, configDir, dataDir, version, canQuit, onChange, onQuit, onClose }: Props = $props();
+  let {
+    appearance,
+    configDir,
+    dataDir,
+    version,
+    canQuit,
+    update,
+    updatesSupported,
+    updateBusy,
+    onChange,
+    onQuit,
+    onCheckUpdate,
+    onRestartUpdate,
+    onClose,
+  }: Props = $props();
 
   type CategoryId = 'appearance' | 'webclip' | 'startup' | 'device';
 
@@ -62,6 +81,64 @@
 
   const multiLibrary = $derived.by(() => new Set(clipChoices.map((c) => c.libraryId)).size > 1);
   const pairedNames = $derived.by(() => (webClip?.clients ?? []).join('、'));
+
+  const updateState = $derived(update?.state ?? 'idle');
+  const updatePercent = $derived(Math.max(0, Math.min(100, Math.round(update?.progress ?? 0))));
+  const updateWorking = $derived(
+    updateState === 'checking' ||
+      updateState === 'available' ||
+      updateState === 'downloading' ||
+      updateState === 'verifying' ||
+      updateState === 'installing',
+  );
+  const updateDownloading = $derived(updateState === 'available' || updateState === 'downloading');
+
+  const updateWorkingLabel = $derived.by(() => {
+    switch (updateState) {
+      case 'checking':
+        return '確認中…';
+      case 'available':
+      case 'downloading':
+        return `ダウンロード中 ${updatePercent}%`;
+      case 'verifying':
+        return '検証中…';
+      case 'installing':
+        return '適用中…';
+      default:
+        return '';
+    }
+  });
+
+  const updateMessage = $derived.by(() => {
+    switch (updateState) {
+      case 'checking':
+        return '最新のバージョンを確認しています…';
+      case 'up-to-date':
+        return '最新です。';
+      case 'available':
+      case 'downloading':
+        return update?.version
+          ? `バージョン ${update.version} をダウンロードしています。`
+          : '更新をダウンロードしています。';
+      case 'verifying':
+        return 'ダウンロードした更新を検証しています…';
+      case 'installing':
+        return '更新を適用しています…';
+      case 'ready':
+        return update?.version
+          ? `バージョン ${update.version} の準備ができました。再起動すると更新が反映されます。`
+          : '更新の準備ができました。再起動すると更新が反映されます。';
+      case 'error':
+        return update?.error || '更新を確認できませんでした。';
+      default:
+        return '';
+    }
+  });
+
+  function handleUpdateClick() {
+    if (updateState === 'ready') onRestartUpdate();
+    else onCheckUpdate();
+  }
 
   onMount(() => {
     void loadWebClip();
@@ -318,7 +395,29 @@
             <dl>
               <div class="info-row">
                 <dt>バージョン</dt>
-                <dd>{version || '不明'}</dd>
+                <dd class="version-cell">
+                  <span class="version-number">{version || '不明'}</span>
+                  {#if updatesSupported}
+                    {#if updateWorking}
+                      <span class="update-working">{updateWorkingLabel}</span>
+                    {:else}
+                      <button
+                        class="update-button"
+                        class:primary={updateState === 'ready'}
+                        disabled={updateState === 'ready' && updateBusy}
+                        onclick={handleUpdateClick}
+                      >
+                        {#if updateState === 'ready'}
+                          {updateBusy ? '再起動しています…' : '再起動して更新'}
+                        {:else if updateState === 'error'}
+                          再試行
+                        {:else}
+                          アップデートを確認
+                        {/if}
+                      </button>
+                    {/if}
+                  {/if}
+                </dd>
               </div>
               <div class="info-row">
                 <dt>設定フォルダ</dt>
@@ -329,6 +428,32 @@
                 <dd title={dataDir}>{dataDir}</dd>
               </div>
             </dl>
+            {#if updatesSupported && updateMessage}
+              <div class="update-status">
+                <p class="update-message" class:error={updateState === 'error'} role="status" aria-live="polite">
+                  {updateMessage}
+                </p>
+                {#if updateDownloading}
+                  <div
+                    class="update-progress"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={updatePercent}
+                    aria-label="ダウンロードの進捗"
+                  >
+                    <span class="update-track"><span class="update-fill" style="width:{updatePercent}%"></span></span>
+                    <span class="update-percent">{updatePercent}%</span>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+            {#if updatesSupported && updateState === 'ready' && update?.notes}
+              <section class="update-notes" aria-label="更新内容">
+                <h4>更新内容</h4>
+                <p>{update.notes}</p>
+              </section>
+            {/if}
             {#if canQuit}
               <div class="quit-row">
                 <button class="quit-button" onclick={onQuit}>Prismaを終了</button>
@@ -685,6 +810,136 @@
     color: var(--text-tertiary);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .version-cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .version-number {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .update-working {
+    flex-shrink: 0;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .update-button {
+    flex-shrink: 0;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .update-button:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  .update-button.primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+
+  .update-button.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .update-button:disabled {
+    opacity: 0.55;
+  }
+
+  .update-status {
+    margin-top: 12px;
+  }
+
+  .update-message {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+  }
+
+  .update-message.error {
+    color: var(--accent-ink);
+  }
+
+  .update-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .update-track {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--bg-field);
+    overflow: hidden;
+  }
+
+  .update-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--text-secondary);
+    transition: width 0.2s ease;
+  }
+
+  .update-percent {
+    min-width: 34px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    text-align: right;
+  }
+
+  .update-notes {
+    margin-top: 10px;
+  }
+
+  .update-notes h4 {
+    margin: 0 0 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-tertiary);
+  }
+
+  .update-notes p {
+    margin: 0;
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-plain);
+    font-size: 12.5px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .quit-row {

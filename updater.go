@@ -135,8 +135,9 @@ func (s *AppService) setupUpdater() error {
 			if info, ok := data.(updater.ErrorInfo); ok {
 				log.Printf("prisma: 更新エラー (%s): %s", info.Stage, info.Message)
 			}
+			manual := s.updateManual.Load()
 			s.mutateUpdate(func(st *UpdateStatus) {
-				applyUpdateEvent(st, eventName, data)
+				applyUpdateEvent(st, eventName, data, manual)
 			})
 		})
 	}
@@ -154,29 +155,47 @@ func (s *AppService) startUpdateChecks() {
 		ticker := time.NewTicker(updateCheckInterval)
 		defer ticker.Stop()
 		for range ticker.C {
-			s.runUpdateFlow()
+			s.runUpdateFlow(false)
 		}
 	}()
 }
 
 // runUpdateFlow checks for a new release and, when one exists, downloads and
 // verifies it. Only one flow runs at a time, and a flow that is already busy
-// or waiting for a restart is left alone.
-func (s *AppService) runUpdateFlow() {
+// or waiting for a restart is left alone. manual is true when the user asked
+// for the check: a failure of the check stage is then shown in the status.
+func (s *AppService) runUpdateFlow(manual bool) {
 	if !updatesSupported() || s.app == nil {
 		return
 	}
 	if !s.updateFlow.TryLock() {
 		return
 	}
-	defer s.updateFlow.Unlock()
-	switch s.app.Updater.State() {
-	case updater.StateDownloading, updater.StateVerifying, updater.StateInstalling, updater.StateReady:
+	if s.updaterBusy() {
+		s.updateFlow.Unlock()
 		return
 	}
+	s.updateManual.Store(manual)
+	s.finishUpdateFlow()
+}
+
+// finishUpdateFlow runs the updater while updateFlow is held and releases the
+// lock when the flow ends.
+func (s *AppService) finishUpdateFlow() {
+	defer s.updateFlow.Unlock()
 	if err := s.app.Updater.CheckAndInstall(context.Background()); err != nil {
 		log.Printf("prisma: 更新確認: %v", err)
 	}
+}
+
+// updaterBusy reports the updater states in which a new check must not
+// start: a flow is running, or a verified update waits for a restart.
+func (s *AppService) updaterBusy() bool {
+	switch s.app.Updater.State() {
+	case updater.StateChecking, updater.StateDownloading, updater.StateVerifying, updater.StateInstalling, updater.StateReady:
+		return true
+	}
+	return false
 }
 
 // mutateUpdate applies fn to the status and emits the snapshot when it changed.
@@ -200,7 +219,8 @@ func (s *AppService) GetUpdateStatus() UpdateStatus {
 
 // CheckForUpdates starts an update check in the background. When a newer
 // release exists it is downloaded and verified automatically; changes arrive
-// as "prisma:update" events.
+// as "prisma:update" events. A failure of the check itself stays out of the
+// status and is retried by the next periodic check.
 func (s *AppService) CheckForUpdates() error {
 	if !updatesSupported() {
 		return nil
@@ -208,7 +228,40 @@ func (s *AppService) CheckForUpdates() error {
 	if s.app == nil {
 		return errors.New("アプリがまだ起動していません")
 	}
-	go s.runUpdateFlow()
+	go s.runUpdateFlow(false)
+	return nil
+}
+
+// CheckForUpdatesManually starts the update check the user asked for. It
+// returns at once; progress and the result arrive as "prisma:update" events.
+// When the check fails, the status becomes error and keeps the message so
+// the screen that started it can show the result. A background check stays
+// silent on the same failure.
+func (s *AppService) CheckForUpdatesManually() error {
+	if !updatesSupported() {
+		return nil
+	}
+	if s.app == nil {
+		return errors.New("アプリがまだ起動していません")
+	}
+	if !s.updateFlow.TryLock() {
+		return nil
+	}
+	if s.updaterBusy() {
+		s.updateFlow.Unlock()
+		return nil
+	}
+	s.updateManual.Store(true)
+	s.mutateUpdate(func(st *UpdateStatus) {
+		st.State = string(updater.StateChecking)
+		st.Version = ""
+		st.Notes = ""
+		st.PublishedAt = ""
+		st.Size = 0
+		st.Progress = 0
+		st.Error = ""
+	})
+	go s.finishUpdateFlow()
 	return nil
 }
 
@@ -232,10 +285,16 @@ func (s *AppService) RestartToUpdate() error {
 
 // applyUpdateEvent folds one updater event into st and reports whether the
 // snapshot changed. data is the event payload, nil when the event has none.
-func applyUpdateEvent(st *UpdateStatus, name string, data any) bool {
+// manual is true when the user started the check: a check-stage failure is
+// then kept in the status so the user sees why nothing was found.
+func applyUpdateEvent(st *UpdateStatus, name string, data any, manual bool) bool {
 	switch name {
 	case updater.EventCheckStarted:
 		st.State = string(updater.StateChecking)
+		st.Version = ""
+		st.Notes = ""
+		st.PublishedAt = ""
+		st.Size = 0
 		st.Progress = 0
 		st.Error = ""
 		return true
@@ -299,7 +358,7 @@ func applyUpdateEvent(st *UpdateStatus, name string, data any) bool {
 		if !ok {
 			return false
 		}
-		if info.Stage == updater.StageCheck {
+		if info.Stage == updater.StageCheck && !manual {
 			// 起動時や定期確認の通信失敗は画面に出さず、静かにやり直す。
 			if st.State == string(updater.StateChecking) {
 				st.State = string(updater.StateIdle)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,6 +30,7 @@ type AppService struct {
 
 	updateMu     sync.Mutex
 	updateStatus UpdateStatus
+	updateManual atomic.Bool
 	updateFlow   sync.Mutex
 
 	watchMu sync.Mutex

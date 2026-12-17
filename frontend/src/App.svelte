@@ -96,6 +96,7 @@
     return 'すべてのメモ';
   });
   const noticeUpdate = $derived(update && hasUpdate(update) ? update : null);
+  const desktopPlatform = $derived(platform !== '' && platform !== 'android');
   const mobilePane = $derived(narrow ? (mobileNavOpen ? 'sidebar' : currentMemo ? 'editor' : 'list') : '');
 
   function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
@@ -260,6 +261,7 @@
 
   const UPDATE_EVENT = 'prisma:update';
   const updateVisibleStates = new Set(['available', 'downloading', 'verifying', 'installing', 'ready', 'error']);
+  const updateWorkingStates = new Set(['checking', 'available', 'downloading', 'verifying', 'installing']);
 
   function hasUpdate(s: UpdateStatus | null): boolean {
     return !!s && !!s.version && updateVisibleStates.has(s.state);
@@ -293,8 +295,21 @@
     }
   }
 
+  // 設定画面や「再試行」から呼ぶ、利用者が頼んだ更新確認。結果は update に
+  // 反映され、確認そのものに失敗したときは error として画面に出る。
+  async function checkUpdatesManually() {
+    if (update && (updateWorkingStates.has(update.state) || update.state === 'ready')) return;
+    const base: UpdateStatus = update ?? { currentVersion: version, state: 'idle', progress: 0 };
+    update = { ...base, state: 'checking', version: '', notes: '', publishedAt: '', size: 0, progress: 0, error: '' };
+    try {
+      await AppService.CheckForUpdatesManually();
+    } catch (err) {
+      update = { ...(update ?? base), state: 'error', error: errorMessage(err) };
+    }
+  }
+
   function retryUpdate() {
-    void AppService.CheckForUpdates().catch((err) => showToast(errorMessage(err)));
+    void checkUpdatesManually();
   }
 
   function closeUpdateDialog() {
@@ -878,9 +893,14 @@
       configDir={appState.configDir}
       dataDir={appState.dataDir}
       {version}
-      canQuit={platform !== '' && platform !== 'android'}
+      canQuit={desktopPlatform}
+      {update}
+      updatesSupported={desktopPlatform}
+      updateBusy={updateRestarting}
       onChange={changeAppearance}
       onQuit={quitAfterFlush}
+      onCheckUpdate={() => void checkUpdatesManually()}
+      onRestartUpdate={() => void restartToUpdate()}
       onClose={() => (settingsOpen = false)}
     />
   {/if}
