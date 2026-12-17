@@ -163,6 +163,7 @@
     flex-direction: column;
     height: 100%;
     min-width: 0;
+    min-height: 0;
     background: var(--bg-sidebar);
     border-right: 1px solid var(--border);
     user-select: none;
@@ -189,6 +190,7 @@
 
   .sidebar-scroll {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 6px 10px 16px;
   }

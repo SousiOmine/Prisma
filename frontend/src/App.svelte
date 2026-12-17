@@ -546,6 +546,7 @@
   .app-shell {
     display: grid;
     grid-template-columns: var(--sidebar-width) var(--list-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     width: 100vw;
     height: 100vh;
     overflow: hidden;
