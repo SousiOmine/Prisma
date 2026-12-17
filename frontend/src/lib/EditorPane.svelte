@@ -26,6 +26,7 @@
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { MemoDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { errorMessage, formatFullDate } from './format';
+  import { TableCellMenu } from './tableCellMenu';
 
   interface Props {
     memo: MemoDetail;
@@ -66,6 +67,8 @@
     canRedo: false,
   });
 
+  let cellMenu = $state<{ left: number; top: number } | null>(null);
+
   const saveText = $derived(
     saveState === 'saving'
       ? '保存中…'
@@ -83,6 +86,7 @@
   let loadToken = 0;
 
   onMount(() => {
+    editorEl.addEventListener('click', onEditorClick);
     const e = new Editor({
       element: editorEl,
       extensions: [
@@ -93,6 +97,7 @@
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: true } }),
+        TableCellMenu,
         Placeholder.configure({ placeholder: 'ここに書き留める…' }),
       ],
       content: memo.bodyHtml || '',
@@ -110,6 +115,7 @@
     return () => {
       clearTimeout(saveTimer);
       void flushSave();
+      editorEl.removeEventListener('click', onEditorClick);
       e.destroy();
       editor = null;
     };
@@ -200,6 +206,71 @@
     editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   }
 
+  // セルの右端に出る3点ボタンのクリック。カーソルをそのセルへ移してメニューを開く。
+  function onEditorClick(e: MouseEvent) {
+    const btn = (e.target as HTMLElement | null)?.closest?.('.cell-menu-btn') as HTMLElement | null;
+    const ed = editor;
+    if (!btn || !ed) return;
+    e.preventDefault();
+    const cell = btn.closest('td, th');
+    if (!cell) return;
+    const pos = ed.view.posAtDOM(cell, 0);
+    ed.chain().focus().setTextSelection(pos).run();
+    const rect = btn.getBoundingClientRect();
+    const width = 184;
+    const height = 256;
+    let left = rect.right - width;
+    if (left < 8) left = 8;
+    let top = rect.bottom + 4;
+    if (top + height > window.innerHeight) top = Math.max(8, rect.top - height - 4);
+    cellMenu = { left, top };
+  }
+
+  type TableMenuAction =
+    | 'rowBefore'
+    | 'rowAfter'
+    | 'colBefore'
+    | 'colAfter'
+    | 'rowDelete'
+    | 'colDelete'
+    | 'tableDelete';
+
+  function runTableAction(action: TableMenuAction) {
+    cellMenu = null;
+    const ed = editor;
+    if (!ed) return;
+    switch (action) {
+      case 'rowBefore':
+        ed.chain().focus().addRowBefore().run();
+        break;
+      case 'rowAfter':
+        ed.chain().focus().addRowAfter().run();
+        break;
+      case 'colBefore':
+        ed.chain().focus().addColumnBefore().run();
+        break;
+      case 'colAfter':
+        ed.chain().focus().addColumnAfter().run();
+        break;
+      case 'rowDelete':
+        ed.chain().focus().deleteRow().run();
+        break;
+      case 'colDelete':
+        ed.chain().focus().deleteColumn().run();
+        break;
+      case 'tableDelete':
+        ed.chain().focus().deleteTable().run();
+        break;
+    }
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && cellMenu) {
+      e.preventDefault();
+      cellMenu = null;
+    }
+  }
+
   function onTitleKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -212,6 +283,8 @@
     return flushSave();
   }
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 <main class="editor-pane" aria-label="エディタ">
   <header class="ed-head">
@@ -308,19 +381,24 @@
         </button>
       </div>
 
-      {#if marks.table}
-        <div class="table-bar" role="toolbar" aria-label="表の操作">
-          <button onclick={() => editor?.chain().focus().addRowAfter().run()}>行を追加</button>
-          <button onclick={() => editor?.chain().focus().addColumnAfter().run()}>列を追加</button>
-          <button onclick={() => editor?.chain().focus().deleteRow().run()}>行を削除</button>
-          <button onclick={() => editor?.chain().focus().deleteColumn().run()}>列を削除</button>
-          <button class="danger" onclick={() => editor?.chain().focus().deleteTable().run()}>表を削除</button>
-        </div>
-      {/if}
-
       <div class="editor-content" bind:this={editorEl}></div>
     </div>
   </div>
+
+  {#if cellMenu}
+    <div class="cell-menu-backdrop" role="presentation" onpointerdown={() => (cellMenu = null)}></div>
+    <div class="cell-menu" role="menu" aria-label="セルの操作" style={`left:${cellMenu.left}px; top:${cellMenu.top}px`}>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('rowBefore')}>上に行を追加</button>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('rowAfter')}>下に行を追加</button>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('colBefore')}>左に列を追加</button>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('colAfter')}>右に列を追加</button>
+      <span class="cell-menu-sep" aria-hidden="true"></span>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('rowDelete')}>この行を削除</button>
+      <button class="cell-menu-item" role="menuitem" onclick={() => runTableAction('colDelete')}>この列を削除</button>
+      <span class="cell-menu-sep" aria-hidden="true"></span>
+      <button class="cell-menu-item danger" role="menuitem" onclick={() => runTableAction('tableDelete')}>表を削除</button>
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -458,32 +536,47 @@
     background: var(--border);
   }
 
-  .table-bar {
+  .cell-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+  }
+
+  .cell-menu {
+    position: fixed;
+    z-index: 85;
+    min-width: 184px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow-md);
+  }
+
+  .cell-menu-item {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    margin: 0 -2px 10px;
-    padding: 0 2px;
-  }
-
-  .table-bar button {
-    height: 26px;
-    padding: 0 9px;
-    border-radius: 7px;
-    background: var(--bg-plain);
-    font-size: 12px;
-    color: var(--text-secondary);
-    transition: background 0.1s ease, color 0.1s ease;
-  }
-
-  .table-bar button:hover {
-    background: var(--bg-hover);
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: 13px;
     color: var(--text);
+    text-align: left;
   }
 
-  .table-bar button.danger {
+  .cell-menu-item:hover {
+    background: var(--bg-hover);
+  }
+
+  .cell-menu-item.danger {
     color: var(--accent-ink);
+  }
+
+  .cell-menu-sep {
+    display: block;
+    height: 1px;
+    margin: 4px 7px;
+    background: var(--border);
   }
 
   .editor-content {
