@@ -6,3 +6,6 @@ frontend/node_modules
 .DS_Store
 .dev/
 *.log
+frontend/bindings/
+build/windows/icon.ico
+build/darwin/icons.icns
