@@ -31,6 +31,9 @@ type AppService struct {
 	updateStatus UpdateStatus
 	updateFlow   sync.Mutex
 
+	watchMu sync.Mutex
+	watch   *libraryWatcher
+
 	quitOnce sync.Once
 }
 
@@ -194,12 +197,21 @@ func (s *AppService) CreateLibrary(name string) (*core.LibraryInfo, error) {
 
 // RemoveLibrary forgets a library on this device without deleting its files.
 func (s *AppService) RemoveLibrary(libraryID string) error {
-	return s.core.RemoveLibrary(libraryID)
+	err := s.core.RemoveLibrary(libraryID)
+	if err == nil {
+		s.stopLibraryWatch(libraryID)
+	}
+	return err
 }
 
-// RefreshLibrary rescans the library folder and updates the index.
+// RefreshLibrary rescans the library folder, updates the index and makes the
+// file watcher follow this library.
 func (s *AppService) RefreshLibrary(libraryID string) (core.RefreshResult, error) {
-	return s.core.RefreshLibrary(libraryID)
+	res, err := s.core.RefreshLibrary(libraryID)
+	if err == nil {
+		s.ensureLibraryWatch(libraryID)
+	}
+	return res, err
 }
 
 // ListNotebooks returns the notebook folders of a library.

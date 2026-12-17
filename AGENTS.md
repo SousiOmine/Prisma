@@ -15,7 +15,7 @@ Prisma は「思いついたことを、すぐに書き留める」ためのメ�
 
 ## 技術
 
-Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun。エディタは Tiptap v3 + ProseMirror。UI は Vanilla CSS + CSS Custom Properties、Bits UI、Lucide。索引は modernc.org/sqlite + database/sql を直接使い、ORM は使わない。検索は Go で自作する。
+Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun。エディタは Tiptap v3 + ProseMirror。UI は Vanilla CSS + CSS Custom Properties、Bits UI、Lucide。索引は modernc.org/sqlite + database/sql を直接使い、ORM は使わない。検索は Go で自作する。ファイル監視は fsnotify を使う。
 
 ## データの決まり
 
@@ -24,6 +24,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - ライブラリは `.prisma/library.json` のあるフォルダ。サブフォルダがノートブックで `.notebook.json` を持つ。フォルダ名が表示名。1 メモの所属は 0〜1。
 - ゴミ箱は `.prisma/trash/`。添付は `.prisma/attachments/<sha256>.<ext>` に内容ハッシュで一元管理。メモ間リンクは同一ライブラリ内の UUID 参照とバックリンク。
 - 同じ ID のメモが複数あれば上書きせず両方残す。書き込みは一時ファイルを作ってから rename する。
+- 表示中のライブラリのフォルダは fsnotify で再帰的に監視する。外部でファイルやノートブックが変わったら索引を更新し、`prisma:library-changed` イベントで画面へ知らせる。一覧とノートブックは自動で読み直し、開いているメモは未編集のときだけ読み直す。手動の再読み込みボタンは置かない。
 - 置き場所の詳細は `internal/device` と `internal/store` のコードを正とする。
 
 ## 配布と更新

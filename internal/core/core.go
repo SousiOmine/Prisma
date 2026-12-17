@@ -126,11 +126,20 @@ type ListFilter struct {
 
 // RefreshResult reports what a rescan changed.
 type RefreshResult struct {
-	Added     int      `json:"added"`
-	Updated   int      `json:"updated"`
-	Removed   int      `json:"removed"`
-	Unchanged int      `json:"unchanged"`
-	Errors    []string `json:"errors"`
+	Added     int `json:"added"`
+	Updated   int `json:"updated"`
+	Removed   int `json:"removed"`
+	Unchanged int `json:"unchanged"`
+	// NotebooksChanged reports that the notebook folders differ from before
+	// the scan, for example after a folder was synced in or removed outside
+	// Prisma.
+	NotebooksChanged bool     `json:"notebooksChanged"`
+	Errors           []string `json:"errors"`
+}
+
+// Changed reports whether the scan changed anything the screen shows.
+func (r RefreshResult) Changed() bool {
+	return r.Added > 0 || r.Updated > 0 || r.Removed > 0 || r.NotebooksChanged
 }
 
 // TagInfo is a tag and the number of memos that carry it.
@@ -415,6 +424,10 @@ func (c *Core) refreshLocked(op *openedLibrary) (RefreshResult, error) {
 		return res, err
 	}
 
+	oldNotebooks, err := op.store.Notebooks()
+	if err != nil {
+		return res, err
+	}
 	rows := make([]store.NotebookRow, 0, len(tree.Dirs))
 	byRel := make(map[string]store.NotebookRow, len(tree.Dirs))
 	seenIDs := make(map[string]bool, len(tree.Dirs))
@@ -440,6 +453,9 @@ func (c *Core) refreshLocked(op *openedLibrary) (RefreshResult, error) {
 	}
 	if err := op.store.ReplaceNotebooks(rows); err != nil {
 		return res, err
+	}
+	if !sameNotebooks(oldNotebooks, rows) {
+		res.NotebooksChanged = true
 	}
 
 	states, err := op.store.FileStates()
@@ -525,6 +541,21 @@ func (c *Core) refreshLocked(op *openedLibrary) (RefreshResult, error) {
 		}
 	}
 	return res, nil
+}
+
+// sameNotebooks compares two notebook tables, which are both ordered by
+// relative path.
+func sameNotebooks(a, b []store.NotebookRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].RelPath != b[i].RelPath || a[i].Name != b[i].Name ||
+			a[i].ParentID != b[i].ParentID || a[i].Sort != b[i].Sort || a[i].Implicit != b[i].Implicit {
+			return false
+		}
+	}
+	return true
 }
 
 // ListNotebooks returns every notebook folder in the library with its memo

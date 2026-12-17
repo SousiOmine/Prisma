@@ -284,6 +284,27 @@
   export function flush(): Promise<void> {
     return flushSave();
   }
+
+  /** True while local edits are waiting to be saved. */
+  export function isDirty(): boolean {
+    return dirty;
+  }
+
+  /**
+   * Applies a memo that changed on disk while it is open. Local edits win:
+   * while the editor is dirty nothing is replaced.
+   */
+  export function applyExternal(next: MemoDetail): boolean {
+    if (dirty || !editor || next.id !== currentId) return false;
+    title = next.title ?? '';
+    updatedAt = next.updatedAt;
+    saveState = 'idle';
+    applying = true;
+    editor.commands.setContent(next.bodyHtml || '', { emitUpdate: false });
+    applying = false;
+    refreshToolbar();
+    return true;
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />

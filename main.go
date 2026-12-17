@@ -24,6 +24,7 @@ func main() {
 	defer c.Close()
 
 	svc := NewAppService(c)
+	defer svc.closeLibraryWatch()
 
 	opts := application.Options{
 		Name:        "Prisma",

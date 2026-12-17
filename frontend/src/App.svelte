@@ -74,9 +74,14 @@
   let pairBusy = $state(false);
   let pairUnsubscribe: (() => void) | undefined;
   let quitUnsubscribe: (() => void) | undefined;
+  let libraryChangeUnsubscribe: (() => void) | undefined;
 
   let focusTitleToken = $state(0);
-  let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
+  let editorRef = $state.raw<{
+    flush?: () => Promise<void>;
+    isDirty?: () => boolean;
+    applyExternal?: (m: MemoDetail) => boolean;
+  } | null>(null);
   let settingsRef = $state.raw<{ back?: () => boolean } | null>(null);
 
   const libraries = $derived(appState?.libraries ?? []);
@@ -140,6 +145,12 @@
     quitUnsubscribe = Events.On('prisma:quit-request', () => {
       void quitAfterFlush();
     });
+    libraryChangeUnsubscribe = Events.On('prisma:library-changed', (event) => {
+      const data = event.data as { libraryId?: unknown } | null;
+      if (data && typeof data.libraryId === 'string' && data.libraryId === activeLibraryId) {
+        void reloadFromExternalChange();
+      }
+    });
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('resize', refreshSafeArea);
@@ -150,6 +161,7 @@
       shareUnsubscribe?.();
       pairUnsubscribe?.();
       quitUnsubscribe?.();
+      libraryChangeUnsubscribe?.();
       mq.removeEventListener('change', syncNarrow);
       unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);
@@ -334,6 +346,48 @@
     }
     if (lib !== activeLibraryId) return;
     await Promise.all([loadNotebooks(), loadMemos()]);
+    await reloadCurrentMemoIfChanged();
+  }
+
+  // フォルダが外部で変わったときの反映。一覧とノートブックを取り直し、
+  // 開いているメモは未編集のときだけ読み直す。
+  async function reloadFromExternalChange() {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    await Promise.all([loadNotebooks(), loadMemos()]);
+    if (lib !== activeLibraryId) return;
+    if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
+      viewKind = 'all';
+      viewNotebookId = '';
+      await loadMemos();
+    }
+    await reloadCurrentMemoIfChanged();
+  }
+
+  async function reloadCurrentMemoIfChanged() {
+    const lib = activeLibraryId;
+    const id = selectedMemoId;
+    if (!lib || !id || !currentMemo) return;
+    const seq = memoSeq;
+    let d: MemoDetail | null;
+    try {
+      d = await AppService.GetMemo(lib, id);
+    } catch (err) {
+      if (seq !== memoSeq || selectedMemoId !== id || lib !== activeLibraryId) return;
+      if (editorRef?.isDirty?.()) return;
+      memoSeq++;
+      selectedMemoId = '';
+      currentMemo = null;
+      showToast('開いていたメモが見つからなくなりました');
+      return;
+    }
+    if (!d || seq !== memoSeq || selectedMemoId !== id || lib !== activeLibraryId) return;
+    const cur = currentMemo;
+    if (!cur || cur.id !== d.id) return;
+    if (cur.updatedAt === d.updatedAt && cur.title === d.title && cur.bodyHtml === d.bodyHtml) return;
+    if (editorRef?.applyExternal?.(d)) {
+      currentMemo = d;
+    }
   }
 
   let listSeq = 0;
@@ -568,6 +622,8 @@
         ? { ...m, title: d.title, snippet: d.snippet, updatedAt: d.updatedAt, tags: d.tags ?? [] }
         : m,
     );
+    // 自分の保存を「外部からの変更」と取り違えないよう、手元の値も揃える。
+    if (currentMemo && currentMemo.id === d.id) currentMemo = d;
   }
 
   async function handleTrash(id: string) {
@@ -677,7 +733,7 @@
     lastFocusRefresh = now;
     setTimeout(() => {
       void (async () => {
-        await editorRef?.flush?.();
+        // 先に保存すると外部の変更を上書きするので、読み直してから判断する。
         if (activeLibraryId) await refreshLibrary();
       })();
     }, 150);
@@ -791,12 +847,6 @@
       onTrash={handleTrash}
       {narrow}
       onMenu={() => (mobileNavOpen = true)}
-      onRefresh={() => {
-        void (async () => {
-          await editorRef?.flush?.();
-          await refreshLibrary();
-        })();
-      }}
     />
     {#if currentMemo}
       <EditorPane

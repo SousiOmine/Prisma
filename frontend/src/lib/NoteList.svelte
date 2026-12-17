@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ContextMenu } from 'bits-ui';
-  import { Copy, FileText, FolderInput, PanelLeft, Plus, RefreshCw, Search, Trash2, X } from '@lucide/svelte';
+  import { Copy, FileText, FolderInput, PanelLeft, Plus, Search, Trash2, X } from '@lucide/svelte';
   import type { MemoSummary } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatListDate } from './format';
 
@@ -13,7 +13,6 @@
     onSelect: (id: string) => void;
     onNew: () => void;
     onQuery: (q: string) => void;
-    onRefresh: () => void;
     onDuplicate: (id: string) => void;
     onMove: (id: string) => void;
     onTrash: (id: string) => void;
@@ -30,7 +29,6 @@
     onSelect,
     onNew,
     onQuery,
-    onRefresh,
     onDuplicate,
     onMove,
     onTrash,
@@ -55,9 +53,6 @@
       <p class="list-count">{memos.length}件</p>
     </div>
     <div class="head-actions">
-      <button class="icon-btn" title="再読み込み" aria-label="再読み込み" onclick={onRefresh}>
-        <RefreshCw size={16} />
-      </button>
       <button class="new-btn" title="新しいメモ (Ctrl+N)" aria-label="新しいメモ" onclick={onNew}>
         <Plus size={18} strokeWidth={2.4} />
       </button>
