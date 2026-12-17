@@ -296,3 +296,35 @@ func TestRenameNotebookKeepsMemos(t *testing.T) {
 		t.Fatalf("got = %+v, %v", got, err)
 	}
 }
+
+func TestAppearanceSettings(t *testing.T) {
+	c := newTestCore(t)
+	if a := c.State().Appearance; a.Theme != DefaultTheme || a.Accent != DefaultAccent {
+		t.Fatalf("default appearance = %+v", a)
+	}
+	got, err := c.SetAppearance("dark", "#3B6FD4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Theme != "dark" || got.Accent != "#3b6fd4" {
+		t.Fatalf("set appearance = %+v", got)
+	}
+	if a := c.State().Appearance; a != got {
+		t.Fatalf("state appearance = %+v, want %+v", a, got)
+	}
+	if _, err := c.SetAppearance("neon", "#3b6fd4"); err == nil {
+		t.Fatal("invalid theme was accepted")
+	}
+	if _, err := c.SetAppearance("dark", "blue"); err == nil {
+		t.Fatal("invalid accent was accepted")
+	}
+	c.Close()
+	again, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if a := again.State().Appearance; a != got {
+		t.Fatalf("reopened appearance = %+v, want %+v", a, got)
+	}
+}

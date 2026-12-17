@@ -34,6 +34,16 @@ func (s *AppService) GetState() core.State {
 	return s.core.State()
 }
 
+// Version returns the running application's version.
+func (s *AppService) Version() string {
+	return appVersion()
+}
+
+// SetAppearance stores this device's theme and accent colour.
+func (s *AppService) SetAppearance(theme, accent string) (core.Appearance, error) {
+	return s.core.SetAppearance(theme, accent)
+}
+
 // AddLibraryFromDialog shows the folder picker and adds the chosen folder as
 // a library. It returns nil when the user cancels.
 func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {

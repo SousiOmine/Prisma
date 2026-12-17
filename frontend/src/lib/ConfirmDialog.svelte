@@ -45,7 +45,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(22, 22, 30, 0.32);
+    background: var(--overlay);
   }
 
   .dialog {
@@ -94,7 +94,7 @@
 
   .danger {
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
 
   .danger:hover:not(:disabled) {

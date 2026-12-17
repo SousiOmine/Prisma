@@ -3,6 +3,7 @@
   import { Events } from '@wailsio/runtime';
   import { AppService } from '../bindings/github.com/SousiOmine/Prisma';
   import type {
+    Appearance,
     LibraryInfo,
     MemoDetail,
     MemoSummary,
@@ -15,10 +16,12 @@
   import LibraryDialog from './lib/LibraryDialog.svelte';
   import MoveNotebookDialog from './lib/MoveNotebookDialog.svelte';
   import NoteList from './lib/NoteList.svelte';
+  import SettingsDialog from './lib/SettingsDialog.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
+  import { applyAppearance, watchSystemTheme } from './lib/appearance';
   import { errorMessage } from './lib/format';
   import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
 
@@ -38,6 +41,12 @@
   let searchQuery = $state('');
   let moveTargetId = $state('');
   let moveBusy = $state(false);
+
+  let appearance = $state<Appearance>({ theme: 'system', accent: '#d64050' });
+  let settingsOpen = $state(false);
+  let version = $state('');
+  let narrow = $state(false);
+  let mobileNavOpen = $state(false);
 
   let showLibraryDialog = $state(false);
   let confirm = $state<{
@@ -70,6 +79,7 @@
     return 'すべてのメモ';
   });
   const noticeUpdate = $derived(update && hasUpdate(update) ? update : null);
+  const mobilePane = $derived(narrow ? (mobileNavOpen ? 'sidebar' : currentMemo ? 'editor' : 'list') : '');
 
   function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
     const byParent = new Map<string, NotebookInfo[]>();
@@ -96,20 +106,43 @@
   onMount(() => {
     void boot();
     void initUpdates();
+    void fetchVersion();
+    const mq = window.matchMedia('(max-width: 840px)');
+    const syncNarrow = () => {
+      narrow = mq.matches;
+      if (!narrow) mobileNavOpen = false;
+    };
+    syncNarrow();
+    mq.addEventListener('change', syncNarrow);
+    const unwatchTheme = watchSystemTheme(() => applyAppearance(appearance));
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     return () => {
       updateUnsubscribe?.();
+      mq.removeEventListener('change', syncNarrow);
+      unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);
       window.removeEventListener('focus', onWindowFocus);
     };
   });
 
+  $effect(() => {
+    applyAppearance(appearance);
+  });
+
+  async function fetchVersion() {
+    try {
+      version = await AppService.Version();
+    } catch {
+      // バージョンが取れなくても設定画面は開ける。
+    }
+  }
+
   function onGlobalKey(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
       e.preventDefault();
-      if (appState && !showLibraryDialog && !confirm) void newMemo();
+      if (appState && !showLibraryDialog && !settingsOpen && !confirm) void newMemo();
     }
   }
 
@@ -159,6 +192,7 @@
   async function boot() {
     try {
       appState = await AppService.GetState();
+      if (appState.appearance) appearance = appState.appearance;
       const libs = appState.libraries ?? [];
       if (libs.length) {
         const saved = localStorage.getItem('prisma.lastLibrary') ?? '';
@@ -258,6 +292,7 @@
 
   async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '') {
     await editorRef?.flush?.();
+    mobileNavOpen = false;
     if (libraryId !== activeLibraryId) {
       activeLibraryId = libraryId;
       localStorage.setItem('prisma.lastLibrary', libraryId);
@@ -364,6 +399,28 @@
     } finally {
       moveBusy = false;
     }
+  }
+
+  let appearanceSeq = 0;
+
+  async function changeAppearance(next: Appearance) {
+    const seq = ++appearanceSeq;
+    const prev = appearance;
+    appearance = next;
+    try {
+      const saved = await AppService.SetAppearance(next.theme, next.accent);
+      if (seq === appearanceSeq && saved) appearance = saved;
+    } catch (err) {
+      if (seq === appearanceSeq) appearance = prev;
+      showToast(errorMessage(err));
+    }
+  }
+
+  async function closeMobileEditor() {
+    await editorRef?.flush?.();
+    memoSeq++;
+    selectedMemoId = '';
+    currentMemo = null;
   }
 
   function handleSaved(d: MemoDetail) {
@@ -507,7 +564,7 @@
     onOpenExisting={welcomeOpenExisting}
   />
 {:else}
-  <div class="app-shell">
+  <div class="app-shell" class:narrow data-pane={mobilePane}>
     <Sidebar
       {appState}
       {activeLibraryId}
@@ -518,6 +575,9 @@
       onOpenAddLibrary={() => (showLibraryDialog = true)}
       onRemoveLibrary={askRemoveLibrary}
       onCreateNotebook={createNotebook}
+      onOpenSettings={() => (settingsOpen = true)}
+      {narrow}
+      onCloseNav={() => (mobileNavOpen = false)}
     >
       {#snippet footer()}
         {#if noticeUpdate}
@@ -537,6 +597,8 @@
       onDuplicate={duplicateMemo}
       onMove={openMoveDialog}
       onTrash={handleTrash}
+      {narrow}
+      onMenu={() => (mobileNavOpen = true)}
       onRefresh={() => {
         void (async () => {
           await editorRef?.flush?.();
@@ -549,10 +611,11 @@
         bind:this={editorRef}
         memo={currentMemo}
         libraryId={activeLibraryId}
+        {narrow}
         {focusTitleToken}
         onSaved={handleSaved}
-        onTrash={handleTrash}
         onError={showToast}
+        onBack={closeMobileEditor}
       />
     {:else}
       <main class="editor-empty">
@@ -565,6 +628,17 @@
       </main>
     {/if}
   </div>
+
+  {#if settingsOpen}
+    <SettingsDialog
+      {appearance}
+      configDir={appState.configDir}
+      dataDir={appState.dataDir}
+      {version}
+      onChange={changeAppearance}
+      onClose={() => (settingsOpen = false)}
+    />
+  {/if}
 
   {#if showLibraryDialog}
     <LibraryDialog
@@ -624,6 +698,33 @@
     overflow: hidden;
   }
 
+  /* 画幅が狭いときは1ペインだけを出す（サイドバー → 一覧 → エディタ）。 */
+  .app-shell.narrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell.narrow :global(.sidebar),
+  .app-shell.narrow :global(.list-pane),
+  .app-shell.narrow :global(.editor-pane),
+  .app-shell.narrow :global(.editor-empty) {
+    grid-column: 1;
+    grid-row: 1;
+    display: none;
+    border-right: none;
+  }
+
+  .app-shell.narrow[data-pane='sidebar'] :global(.sidebar) {
+    display: flex;
+  }
+
+  .app-shell.narrow[data-pane='list'] :global(.list-pane) {
+    display: flex;
+  }
+
+  .app-shell.narrow[data-pane='editor'] :global(.editor-pane) {
+    display: flex;
+  }
+
   .boot {
     display: grid;
     place-items: center;
@@ -668,8 +769,8 @@
     z-index: 100;
     padding: 9px 16px;
     border-radius: 999px;
-    background: rgba(28, 28, 30, 0.92);
-    color: #fff;
+    background: var(--toast-bg);
+    color: var(--toast-text);
     font-size: 12.5px;
     box-shadow: var(--shadow-md);
     transform: translateX(-50%);

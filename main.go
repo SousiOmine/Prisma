@@ -46,8 +46,8 @@ func main() {
 		Title:            "Prisma",
 		Width:            1280,
 		Height:           800,
-		MinWidth:         960,
-		MinHeight:        600,
+		MinWidth:         360,
+		MinHeight:        480,
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})

@@ -3,9 +3,11 @@
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import { TaskItem, TaskList } from '@tiptap/extension-list';
+  import { TableKit } from '@tiptap/extension-table';
   import { Placeholder } from '@tiptap/extensions';
   import {
     Bold,
+    ChevronLeft,
     Code,
     Heading2,
     Italic,
@@ -16,8 +18,8 @@
     Redo2,
     SquareCode,
     Strikethrough,
+    Table2,
     TextQuote,
-    Trash2,
     Underline,
     Undo2,
   } from '@lucide/svelte';
@@ -28,13 +30,14 @@
   interface Props {
     memo: MemoDetail;
     libraryId: string;
+    narrow?: boolean;
     focusTitleToken?: number;
     onSaved: (d: MemoDetail) => void;
-    onTrash: (id: string) => void;
     onError: (msg: string) => void;
+    onBack?: () => void;
   }
 
-  let { memo, libraryId, focusTitleToken = 0, onSaved, onTrash, onError }: Props = $props();
+  let { memo, libraryId, narrow = false, focusTitleToken = 0, onSaved, onError, onBack }: Props = $props();
 
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const mod = isMac ? '⌘' : 'Ctrl+';
@@ -45,7 +48,6 @@
   let editorEl: HTMLDivElement;
   let editor = $state.raw<Editor | null>(null);
   let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  let confirmingTrash = $state(false);
 
   let marks = $state({
     bold: false,
@@ -59,6 +61,7 @@
     quote: false,
     code: false,
     codeBlock: false,
+    table: false,
     canUndo: false,
     canRedo: false,
   });
@@ -89,6 +92,7 @@
         }),
         TaskList,
         TaskItem.configure({ nested: true }),
+        TableKit.configure({ table: { resizable: true } }),
         Placeholder.configure({ placeholder: 'ここに書き留める…' }),
       ],
       content: memo.bodyHtml || '',
@@ -96,9 +100,6 @@
         if (!applying) markDirty();
       },
       onTransaction: () => refreshToolbar(),
-      onFocus: () => {
-        confirmingTrash = false;
-      },
     });
     editor = e;
     currentId = memo.id;
@@ -130,7 +131,6 @@
       updatedAt = m.updatedAt;
       saveState = 'idle';
       dirty = false;
-      confirmingTrash = false;
       applying = true;
       cur.commands.setContent(m.bodyHtml || '', { emitUpdate: false });
       applying = false;
@@ -191,8 +191,13 @@
     marks.quote = e.isActive('blockquote');
     marks.code = e.isActive('code');
     marks.codeBlock = e.isActive('codeBlock');
+    marks.table = e.isActive('table');
     marks.canUndo = e.can().undo();
     marks.canRedo = e.can().redo();
+  }
+
+  function insertTable() {
+    editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   }
 
   function onTitleKey(e: KeyboardEvent) {
@@ -206,17 +211,15 @@
   export function flush(): Promise<void> {
     return flushSave();
   }
-
-  function doTrash() {
-    clearTimeout(saveTimer);
-    dirty = false;
-    confirmingTrash = false;
-    onTrash(memo.id);
-  }
 </script>
 
 <main class="editor-pane" aria-label="エディタ">
   <header class="ed-head">
+    {#if narrow}
+      <button class="back-btn" aria-label="一覧に戻る" title="一覧に戻る" onclick={() => onBack?.()}>
+        <ChevronLeft size={20} />
+      </button>
+    {/if}
     <div class="ed-meta">
       <span class="meta-date">{formatFullDate(updatedAt)}</span>
       {#if saveText}
@@ -224,28 +227,7 @@
         <span class="meta-save" class:error={saveState === 'error'} aria-live="polite">{saveText}</span>
       {/if}
     </div>
-    <div class="ed-actions">
-      <button
-        class="icon-btn"
-        class:on={confirmingTrash}
-        title="メモを削除"
-        aria-label="メモを削除"
-        onclick={() => (confirmingTrash = !confirmingTrash)}
-      >
-        <Trash2 size={17} />
-      </button>
-    </div>
   </header>
-
-  {#if confirmingTrash}
-    <div class="confirm-pop" role="alertdialog" aria-label="メモを削除">
-      <p>このメモをゴミ箱に移動しますか？</p>
-      <div class="confirm-actions">
-        <button class="btn ghost" onclick={() => (confirmingTrash = false)}>キャンセル</button>
-        <button class="btn danger" onclick={doTrash}>削除</button>
-      </div>
-    </div>
-  {/if}
 
   <div class="ed-scroll">
     <div class="ed-inner">
@@ -319,7 +301,22 @@
           onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
           <Minus size={17} />
         </button>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button class="tool-btn" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
+          onclick={insertTable}>
+          <Table2 size={17} />
+        </button>
       </div>
+
+      {#if marks.table}
+        <div class="table-bar" role="toolbar" aria-label="表の操作">
+          <button onclick={() => editor?.chain().focus().addRowAfter().run()}>行を追加</button>
+          <button onclick={() => editor?.chain().focus().addColumnAfter().run()}>列を追加</button>
+          <button onclick={() => editor?.chain().focus().deleteRow().run()}>行を削除</button>
+          <button onclick={() => editor?.chain().focus().deleteColumn().run()}>列を削除</button>
+          <button class="danger" onclick={() => editor?.chain().focus().deleteTable().run()}>表を削除</button>
+        </div>
+      {/if}
 
       <div class="editor-content" bind:this={editorEl}></div>
     </div>
@@ -341,11 +338,27 @@
   .ed-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 6px;
     height: 46px;
     padding: 0 18px 0 28px;
     flex-shrink: 0;
+  }
+
+  .back-btn {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin-left: -10px;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .back-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
   }
 
   .ed-meta {
@@ -364,73 +377,6 @@
 
   .meta-dot {
     opacity: 0.6;
-  }
-
-  .icon-btn {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    color: var(--text-tertiary);
-    transition: background 0.12s ease, color 0.12s ease;
-  }
-
-  .icon-btn:hover,
-  .icon-btn.on {
-    background: var(--bg-hover);
-    color: var(--accent-ink);
-  }
-
-  .confirm-pop {
-    position: absolute;
-    top: 46px;
-    right: 16px;
-    z-index: 20;
-    width: 250px;
-    padding: 14px 14px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
-  .confirm-pop p {
-    margin: 0 0 12px;
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .confirm-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .btn {
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 7px;
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-
-  .btn.ghost {
-    color: var(--text-secondary);
-  }
-
-  .btn.ghost:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .btn.danger {
-    background: var(--accent);
-    color: #fff;
-  }
-
-  .btn.danger:hover {
-    background: var(--accent-hover);
   }
 
   .ed-scroll {
@@ -477,7 +423,7 @@
     margin: 0 -6px 8px;
     padding: 5px 6px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.93);
+    background: var(--toolbar-bg);
     backdrop-filter: blur(8px);
   }
 
@@ -512,7 +458,60 @@
     background: var(--border);
   }
 
+  .table-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0 -2px 10px;
+    padding: 0 2px;
+  }
+
+  .table-bar button {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 7px;
+    background: var(--bg-plain);
+    font-size: 12px;
+    color: var(--text-secondary);
+    transition: background 0.1s ease, color 0.1s ease;
+  }
+
+  .table-bar button:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .table-bar button.danger {
+    color: var(--accent-ink);
+  }
+
   .editor-content {
     padding-top: 2px;
+  }
+
+  @media (max-width: 840px) {
+    .ed-head {
+      height: 42px;
+      padding: 0 10px;
+    }
+
+    .ed-inner {
+      padding: 4px 16px 110px;
+    }
+
+    .title-input {
+      font-size: 24px;
+    }
+
+    .toolbar {
+      margin: 0 -4px 8px;
+      padding: 4px;
+    }
+
+    .tool-btn {
+      width: 32px;
+      height: 32px;
+    }
   }
 </style>

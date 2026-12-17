@@ -116,7 +116,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(22, 22, 30, 0.32);
+    background: var(--overlay);
   }
 
   .dialog {
@@ -234,7 +234,7 @@
 
   .primary {
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
 
   .primary:hover:not(:disabled) {

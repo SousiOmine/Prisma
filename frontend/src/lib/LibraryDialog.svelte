@@ -104,7 +104,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(22, 22, 30, 0.32);
+    background: var(--overlay);
   }
 
   .dialog {
@@ -226,7 +226,7 @@
     padding: 0 14px;
     border-radius: 9px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;

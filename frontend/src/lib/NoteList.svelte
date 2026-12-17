@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ContextMenu } from 'bits-ui';
-  import { Copy, FileText, FolderInput, Plus, RefreshCw, Search, Trash2, X } from '@lucide/svelte';
+  import { Copy, FileText, FolderInput, PanelLeft, Plus, RefreshCw, Search, Trash2, X } from '@lucide/svelte';
   import type { MemoSummary } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatListDate } from './format';
 
@@ -17,6 +17,8 @@
     onDuplicate: (id: string) => void;
     onMove: (id: string) => void;
     onTrash: (id: string) => void;
+    narrow?: boolean;
+    onMenu?: () => void;
   }
 
   let {
@@ -32,6 +34,8 @@
     onDuplicate,
     onMove,
     onTrash,
+    narrow = false,
+    onMenu,
   }: Props = $props();
 
   const emptyMessage = $derived(
@@ -41,6 +45,11 @@
 
 <section class="list-pane" aria-label="メモ一覧">
   <header class="list-head">
+    {#if narrow}
+      <button class="icon-btn menu-btn" aria-label="ライブラリとノートブック" title="ライブラリとノートブック" onclick={onMenu}>
+        <PanelLeft size={17} />
+      </button>
+    {/if}
     <div class="head-text">
       <h1 class="list-title">{heading}</h1>
       <p class="list-count">{memos.length}件</p>
@@ -142,7 +151,13 @@
   }
 
   .head-text {
+    flex: 1;
     min-width: 0;
+  }
+
+  .menu-btn {
+    flex-shrink: 0;
+    margin-left: -2px;
   }
 
   .list-title {
@@ -192,8 +207,8 @@
     height: 32px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
-    box-shadow: 0 1px 3px rgba(214, 64, 80, 0.35);
+    color: var(--on-accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     transition: background 0.12s ease, transform 0.08s ease;
   }
 
@@ -388,5 +403,24 @@
     font-size: 12px;
     color: var(--text-tertiary);
     opacity: 0.8;
+  }
+
+  @media (max-width: 840px) {
+    .list-pane {
+      border-right: none;
+    }
+
+    .list-head {
+      gap: 6px;
+      padding: 14px 10px 8px 12px;
+    }
+
+    .search-field {
+      margin: 4px 10px 10px;
+    }
+
+    .list-scroll {
+      padding: 2px 6px 20px;
+    }
   }
 </style>

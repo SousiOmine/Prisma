@@ -20,11 +20,19 @@ type LibraryRef struct {
 	AddedAt string `json:"addedAt,omitempty"`
 }
 
+// Appearance is the device-local look: the theme and accent colour. The
+// empty strings mean "not chosen yet"; core fills in the defaults.
+type Appearance struct {
+	Theme  string `json:"theme,omitempty"`
+	Accent string `json:"accent,omitempty"`
+}
+
 // Settings is the content of the device settings file.
 type Settings struct {
 	Version       int          `json:"version"`
 	Libraries     []LibraryRef `json:"libraries"`
 	LastLibraryID string       `json:"lastLibraryId,omitempty"`
+	Appearance    Appearance   `json:"appearance"`
 }
 
 // Device is the opened per-device configuration.

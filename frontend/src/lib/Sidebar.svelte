@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Folder, Gem, Inbox, NotebookText, Plus, X } from '@lucide/svelte';
+  import { Folder, Gem, Inbox, NotebookText, Plus, Settings, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -17,6 +17,9 @@
     onOpenAddLibrary: () => void;
     onRemoveLibrary: (lib: LibraryInfo) => void;
     onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
+    onOpenSettings: () => void;
+    narrow?: boolean;
+    onCloseNav?: () => void;
     footer?: Snippet;
   }
 
@@ -30,6 +33,9 @@
     onOpenAddLibrary,
     onRemoveLibrary,
     onCreateNotebook,
+    onOpenSettings,
+    narrow = false,
+    onCloseNav,
     footer,
   }: Props = $props();
 
@@ -77,6 +83,11 @@
   <div class="brand">
     <span class="brand-mark"><Gem size={19} strokeWidth={2.1} aria-hidden="true" /></span>
     <span class="brand-name">Prisma</span>
+    {#if narrow}
+      <button class="nav-close" aria-label="閉じる" onclick={() => onCloseNav?.()}>
+        <X size={17} />
+      </button>
+    {/if}
   </div>
 
   <div class="sidebar-scroll">
@@ -141,6 +152,9 @@
     <button class="add-library" onclick={onOpenAddLibrary}>
       <Plus size={16} aria-hidden="true" /> ライブラリを追加
     </button>
+    <button class="add-library" onclick={onOpenSettings}>
+      <Settings size={16} aria-hidden="true" /> 設定
+    </button>
   </div>
 </aside>
 
@@ -186,6 +200,21 @@
     font-size: 17px;
     font-weight: 700;
     letter-spacing: -0.01em;
+  }
+
+  .nav-close {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin-left: auto;
+    border-radius: 50%;
+    color: var(--text-tertiary);
+  }
+
+  .nav-close:hover {
+    background: var(--bg-hover);
+    color: var(--text);
   }
 
   .sidebar-scroll {
@@ -290,6 +319,7 @@
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
+    transition: opacity 0.12s ease;
   }
 
   .nav-item.active .count {
@@ -298,6 +328,7 @@
   }
 
   .nb-row {
+    position: relative;
     display: flex;
     align-items: center;
   }
@@ -305,24 +336,39 @@
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
+    padding-right: 30px;
+  }
+
+  /* ホバー中は行の上に＋を重ねて出す。件数はその場で隠す。 */
+  .nb-row:hover > .nav-item:not(.active) {
+    background: var(--bg-hover);
   }
 
   .nb-add {
+    position: absolute;
+    top: 50%;
+    right: 5px;
     display: grid;
     place-items: center;
-    flex-shrink: 0;
-    width: 24px;
-    height: 24px;
-    margin-right: 2px;
+    width: 22px;
+    height: 22px;
     border-radius: 6px;
     color: var(--text-tertiary);
     opacity: 0;
-    transition: opacity 0.12s ease, background 0.12s ease;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
   }
 
   .nb-row:hover .nb-add,
-  .nb-add:focus-visible {
+  .nb-row:focus-within .nb-add {
     opacity: 1;
+    pointer-events: auto;
+  }
+
+  .nb-row:hover .count,
+  .nb-row:focus-within .count {
+    opacity: 0;
   }
 
   .nb-add:hover {
@@ -356,6 +402,9 @@
   }
 
   .sidebar-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     padding: 10px 12px 14px;
     border-top: 1px solid var(--border);
   }

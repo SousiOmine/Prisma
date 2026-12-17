@@ -39,8 +39,46 @@
   --shadow-sm: 0 1px 2px rgba(20, 20, 30, 0.05);
   --shadow-md: 0 10px 34px rgba(20, 20, 30, 0.14);
 
+  --overlay: rgba(22, 22, 30, 0.32);
+  --on-accent: #ffffff;
+  --toast-bg: rgba(28, 28, 30, 0.92);
+  --toast-text: #ffffff;
+  --toolbar-bg: rgba(255, 255, 255, 0.93);
+
   --sidebar-width: 244px;
   --list-width: 320px;
+}
+
+/* Dark theme. JS computes the accent shades from the chosen colour and
+   overrides --accent* on <html>. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #1e1e21;
+  --bg-sidebar: #17171a;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --bg-active: #3a2229;
+  --bg-field: #2a2a2f;
+  --bg-plain: #27272c;
+
+  --text: #f1f1f4;
+  --text-secondary: #a8a8b2;
+  --text-tertiary: #787882;
+
+  --border: #33333a;
+  --border-strong: #4b4b55;
+
+  --accent-soft: #3a2229;
+  --accent-soft-strong: #55313b;
+  --accent-ink: #f093a0;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 12px 36px rgba(0, 0, 0, 0.5);
+
+  --overlay: rgba(0, 0, 0, 0.55);
+  --toast-bg: rgba(245, 245, 248, 0.95);
+  --toast-text: #1d1d1f;
+  --toolbar-bg: rgba(30, 30, 33, 0.92);
 }
 
 *,
@@ -279,6 +317,65 @@ a {
 
 .editor-content .tiptap p.is-empty:first-child {
   margin-bottom: 0.85em;
+}
+
+/* Tables. Cells are real HTML tables in the memo file. */
+.editor-content .tiptap .tableWrapper {
+  margin: 0 0 0.85em;
+  overflow-x: auto;
+}
+
+.editor-content .tiptap table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.editor-content .tiptap th,
+.editor-content .tiptap td {
+  position: relative;
+  min-width: 3em;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+
+.editor-content .tiptap th {
+  background: var(--bg-plain);
+  font-weight: 600;
+}
+
+.editor-content .tiptap th p,
+.editor-content .tiptap td p {
+  margin: 0;
+}
+
+.editor-content .tiptap th p + p,
+.editor-content .tiptap td p + p {
+  margin-top: 0.5em;
+}
+
+.editor-content .tiptap td.selectedCell,
+.editor-content .tiptap th.selectedCell {
+  background: var(--accent-soft);
+}
+
+.editor-content .tiptap .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -2px;
+  width: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.editor-content .tiptap.resize-cursor {
+  cursor: col-resize;
 }
 
 /* ProseMirror gap cursor colour. */

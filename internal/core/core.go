@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -27,6 +28,46 @@ type State struct {
 	ConfigDir            string        `json:"configDir"`
 	DataDir              string        `json:"dataDir"`
 	DefaultLibraryParent string        `json:"defaultLibraryParent"`
+	Appearance           Appearance    `json:"appearance"`
+}
+
+// Appearance is the device-local look: theme (system, light or dark) and the
+// accent colour as "#rrggbb".
+type Appearance struct {
+	Theme  string `json:"theme"`
+	Accent string `json:"accent"`
+}
+
+// Defaults for the device appearance.
+const (
+	DefaultTheme  = "system"
+	DefaultAccent = "#d64050"
+)
+
+var accentPattern = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+// normalizeAppearance fills defaults and rejects values the screen cannot use.
+func normalizeAppearance(a device.Appearance) (device.Appearance, error) {
+	switch a.Theme {
+	case "":
+		a.Theme = DefaultTheme
+	case "system", "light", "dark":
+	default:
+		return a, errors.New("テーマが不正です")
+	}
+	accent := strings.ToLower(strings.TrimSpace(a.Accent))
+	if accent == "" {
+		accent = DefaultAccent
+	}
+	if !accentPattern.MatchString(accent) {
+		return a, errors.New("アクセント色の形式が不正です")
+	}
+	a.Accent = accent
+	return a, nil
+}
+
+func appearanceFrom(a device.Appearance) Appearance {
+	return Appearance{Theme: a.Theme, Accent: a.Accent}
 }
 
 // LibraryInfo describes one registered library.
@@ -116,6 +157,11 @@ func New() (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a, err := normalizeAppearance(dev.Settings.Appearance); err == nil {
+		dev.Settings.Appearance = a
+	} else {
+		dev.Settings.Appearance = device.Appearance{Theme: DefaultTheme, Accent: DefaultAccent}
+	}
 	return &Core{dev: dev, open: make(map[string]*openedLibrary)}, nil
 }
 
@@ -155,6 +201,7 @@ func (c *Core) stateLocked() State {
 		ConfigDir:            c.dev.ConfigDir,
 		DataDir:              c.dev.DataDir,
 		DefaultLibraryParent: DefaultLibraryParent(),
+		Appearance:           appearanceFrom(c.dev.Settings.Appearance),
 	}
 	for _, ref := range c.dev.Settings.Libraries {
 		info := LibraryInfo{Path: ref.Path}
@@ -318,6 +365,21 @@ func (c *Core) ensureOpenLocked(id string) (*openedLibrary, error) {
 	op := &openedLibrary{lib: found, store: st}
 	c.open[id] = op
 	return op, nil
+}
+
+// SetAppearance stores the device-local theme and accent colour.
+func (c *Core) SetAppearance(theme, accent string) (Appearance, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, err := normalizeAppearance(device.Appearance{Theme: theme, Accent: accent})
+	if err != nil {
+		return Appearance{}, err
+	}
+	c.dev.Settings.Appearance = a
+	if err := c.dev.Save(); err != nil {
+		return Appearance{}, err
+	}
+	return appearanceFrom(a), nil
 }
 
 // OpenLibrary makes sure a library's index is open and returns its info.

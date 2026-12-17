@@ -10,7 +10,7 @@
 
   let { defaultParent, onCreate, onOpenExisting }: Props = $props();
 
-  let name = $state('メモ');
+  let name = $state('ノートブック');
   let busy = $state(false);
   let error = $state('');
 
@@ -52,7 +52,7 @@
     <form class="start-form" onsubmit={create}>
       <label class="field-label" for="library-name">はじめてのライブラリ</label>
       <div class="row">
-        <input id="library-name" bind:value={name} placeholder="メモ" disabled={busy} autocomplete="off" />
+        <input id="library-name" bind:value={name} placeholder="ノートブック" disabled={busy} autocomplete="off" />
         <button class="primary" type="submit" disabled={busy || !name.trim()}>
           {busy ? '準備中…' : '作成'}
         </button>
@@ -146,7 +146,7 @@
     padding: 0 20px;
     border-radius: 10px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
