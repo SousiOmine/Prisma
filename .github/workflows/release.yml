@@ -54,12 +54,16 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
+            arch: amd64
             asset: prisma_linux_amd64.tar.gz
           - runner: windows-latest
+            arch: amd64
             asset: prisma_windows_amd64.zip
           - runner: macos-15
+            arch: arm64
             asset: prisma_darwin_arm64.zip
           - runner: macos-15-intel
+            arch: amd64
             asset: prisma_darwin_amd64.zip
     runs-on: ${{ matrix.runner }}
     steps:
@@ -87,7 +91,13 @@ jobs:
       - name: Read version from tag
         id: version
         shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(cat version.txt)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Stamp version
         shell: bash
@@ -96,6 +106,9 @@ jobs:
           printf '%s\n' "$version" > version.txt
           sed -i.bak -E "s/^(  version: )\".*\"$/\1\"$version\"/" build/config.yml
           rm -f build/config.yml.bak
+          sed -i.bak -E "s/^(version: )\".*\"$/\1\"$version\"/" build/linux/nfpm/nfpm.yaml
+          rm -f build/linux/nfpm/nfpm.yaml.bak
+          perl -0pi -e "s/!define INFO_PRODUCTVERSION \"[^\"]*\"/!define INFO_PRODUCTVERSION \"$version\"/" build/windows/nsis/wails_tools.nsh
 
       - name: Build and package Linux
         if: runner.os == 'Linux'
@@ -104,6 +117,12 @@ jobs:
           mkdir -p dist/pkg
           cp bin/prisma dist/pkg/prisma
           tar -czf "${{ matrix.asset }}" -C dist/pkg prisma
+          wails3 task linux:create:appimage EXTRA_TAGS=gtk3
+          wails3 task linux:create:deb EXTRA_TAGS=gtk3
+          wails3 task linux:create:rpm EXTRA_TAGS=gtk3
+          mv bin/prisma-x86_64.AppImage prisma_linux_amd64.AppImage
+          mv bin/prisma.deb prisma_linux_amd64.deb
+          mv bin/prisma.rpm prisma_linux_amd64.rpm
 
       - name: Build and package Windows
         if: runner.os == 'Windows'
@@ -114,6 +133,20 @@ jobs:
           wails3 build
           Compress-Archive -Path bin/prisma.exe -DestinationPath "${{ matrix.asset }}" -Force
 
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          if (Test-Path $nsis) { $env:PATH = "$nsis;$env:PATH" }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $env:PATH = "$nsis;$env:PATH"
+          }
+          wails3 task windows:package INSTALL_SCOPE=user
+          Copy-Item 'bin\Prisma-amd64-installer.exe' 'prisma_windows_amd64_installer.exe'
+          Get-Item 'prisma_windows_amd64_installer.exe' | Format-List Name,Length
+
       - name: Build and package macOS
         if: runner.os == 'macOS'
         env:
@@ -122,6 +155,35 @@ jobs:
           perl -0pi -e 's#(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*(</string>)#${1}$ENV{VERSION}${2}#g; s#(<key>CFBundleVersion</key>\s*<string>)[^<]*(</string>)#${1}$ENV{VERSION}${2}#g' build/darwin/Info.plist
           wails3 task package
           ditto -c -k --keepParent bin/prisma.app "${{ matrix.asset }}"
+          wails3 task darwin:create:dmg
+          cp bin/prisma.dmg "prisma_darwin_${{ matrix.arch }}.dmg"
+
+      - name: Upload Linux installers
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux_installers
+          path: |
+            prisma_linux_amd64.AppImage
+            prisma_linux_amd64.deb
+            prisma_linux_amd64.rpm
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows_installer
+          path: prisma_windows_amd64_installer.exe
+          if-no-files-found: error
+
+      - name: Upload macOS disk image
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos_dmg_${{ matrix.arch }}
+          path: prisma_darwin_${{ matrix.arch }}.dmg
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
@@ -233,7 +295,7 @@ jobs:
       - name: Write SHA256SUMS
         working-directory: dist
         run: |
-          sha256sum *.tar.gz *.zip *.apk > SHA256SUMS
+          sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create GitHub Release
@@ -241,4 +303,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Prisma ${GITHUB_REF_NAME#v}" --generate-notes ./*.tar.gz ./*.zip ./*.apk SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Prisma ${GITHUB_REF_NAME#v}" --generate-notes ./*

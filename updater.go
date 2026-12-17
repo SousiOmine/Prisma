@@ -47,6 +47,37 @@ func updatesSupported() bool {
 	return runtime.GOOS != "android"
 }
 
+// updaterAssetName is the release asset the in-app updater installs on a
+// platform. A release also carries installer packages (.deb, .dmg, .exe) whose
+// names contain the platform and architecture as well, so the updater looks
+// for this archive by its exact name instead of a substring match.
+func updaterAssetName(goos, arch string) string {
+	switch goos {
+	case "linux":
+		return "prisma_linux_" + arch + ".tar.gz"
+	case "windows":
+		return "prisma_windows_" + arch + ".zip"
+	case "darwin":
+		return "prisma_darwin_" + arch + ".zip"
+	}
+	return ""
+}
+
+// matchUpdaterAsset returns the index of the updater archive in a release
+// asset list, or -1 when the release has none for this platform.
+func matchUpdaterAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int {
+	want := updaterAssetName(req.Platform, req.Arch)
+	if want == "" {
+		return -1
+	}
+	for i, a := range assets {
+		if a.Name == want {
+			return i
+		}
+	}
+	return -1
+}
+
 // setupUpdater configures Wails' in-app updater against GitHub Releases of
 // this repository. The release's SHA256SUMS sidecar is verified against the
 // downloaded artifact. The built-in update window stays off; the frontend
@@ -61,6 +92,7 @@ func (s *AppService) setupUpdater() error {
 	ghConfig := github.Config{
 		Repository:    updaterRepository,
 		ChecksumAsset: updaterChecksumAsset,
+		AssetMatcher:  matchUpdaterAsset,
 	}
 	if base := strings.TrimSpace(os.Getenv("PRISMA_UPDATE_API_BASE")); base != "" {
 		ghConfig.BaseURL = base

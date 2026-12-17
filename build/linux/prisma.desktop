@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=prisma
+Name=Prisma
 Exec=prisma
 Icon=prisma
-Categories=Development;
+Categories=Utility;TextEditor;
+Comment=即時に書き留めるメモアプリ
 Terminal=false
-Keywords=wails
+Keywords=memo;notes;メモ
 Version=1.0
+GenericName=メモ
 StartupNotify=false

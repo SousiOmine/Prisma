@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
+	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
 
 func TestApplyUpdateEventFlow(t *testing.T) {
@@ -96,5 +97,40 @@ func TestApplyUpdateEventIgnoresUnknownAndBadPayloads(t *testing.T) {
 	}
 	if applyUpdateEvent(&st, updater.EventDownloadProgress, "not progress") {
 		t.Fatal("bad progress payload reported a change")
+	}
+}
+
+func TestMatchUpdaterAssetPicksArchiveOverInstallers(t *testing.T) {
+	assets := []github.ReleaseAsset{
+		{Name: "prisma_linux_amd64.AppImage"},
+		{Name: "prisma_linux_amd64.deb"},
+		{Name: "prisma_linux_amd64.rpm"},
+		{Name: "prisma_linux_amd64.tar.gz"},
+		{Name: "prisma_windows_amd64_installer.exe"},
+		{Name: "prisma_windows_amd64.zip"},
+		{Name: "prisma_darwin_arm64.dmg"},
+		{Name: "prisma_darwin_arm64.zip"},
+		{Name: "prisma_darwin_amd64.dmg"},
+		{Name: "prisma_darwin_amd64.zip"},
+	}
+	cases := []struct {
+		platform, arch, want string
+	}{
+		{"linux", "amd64", "prisma_linux_amd64.tar.gz"},
+		{"windows", "amd64", "prisma_windows_amd64.zip"},
+		{"darwin", "arm64", "prisma_darwin_arm64.zip"},
+		{"darwin", "amd64", "prisma_darwin_amd64.zip"},
+	}
+	for _, c := range cases {
+		idx := matchUpdaterAsset(updater.CheckRequest{Platform: c.platform, Arch: c.arch}, assets)
+		if idx < 0 || assets[idx].Name != c.want {
+			t.Errorf("%s/%s: got index %d, want %s", c.platform, c.arch, idx, c.want)
+		}
+	}
+	if idx := matchUpdaterAsset(updater.CheckRequest{Platform: "linux", Arch: "arm64"}, assets); idx != -1 {
+		t.Errorf("linux/arm64: got %d, want -1", idx)
+	}
+	if idx := matchUpdaterAsset(updater.CheckRequest{Platform: "plan9", Arch: "amd64"}, assets); idx != -1 {
+		t.Errorf("plan9: got %d, want -1", idx)
 	}
 }
