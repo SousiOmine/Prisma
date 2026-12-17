@@ -15,6 +15,7 @@ import (
 var assets embed.FS
 
 func main() {
+	prepareDeviceDirs()
 	c, err := core.New()
 	if err != nil {
 		log.Fatal(err)

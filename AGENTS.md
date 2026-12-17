@@ -37,6 +37,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` が持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
 - Go は標準スタイルでエラーは日本語。SQL は明示的に書き、`internal/store` 以外から触らない。TypeScript は strict、Svelte 5 の runes、CSS はトークンだけを使う。
 - 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
+- Android は `wails3 task android:build` でデバッグビルド、`wails3 task android:package:fat` で arm64 と x86_64 の release APK を `bin/prisma.apk` に作る。ANDROID_HOME、NDK、JDK 17 以上が要る。Android では端末設定・索引・ライブラリをアプリ専用領域に置き、自動更新は行わない。
 - 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
 - コミットは Conventional Commits 風の接頭辞と日本語の要約。このファイルを大きくしない。詳細はコードを読む。
 - やらないこと: ブロック編集、Markdown 記法の露出、Word 並みのレイアウト、独自の暗号化とロック、組み込みのクラウド同期、同期する SQLite 索引、専用検索エンジンと ORM、初期版での過去版保存。

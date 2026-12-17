@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -39,11 +40,21 @@ type UpdateStatus struct {
 	Error          string `json:"error,omitempty"`
 }
 
+// updatesSupported reports whether the in-app updater applies to this
+// platform. It replaces a desktop executable in place; Android builds are
+// APKs installed by the system, so update checks are off there.
+func updatesSupported() bool {
+	return runtime.GOOS != "android"
+}
+
 // setupUpdater configures Wails' in-app updater against GitHub Releases of
 // this repository. The release's SHA256SUMS sidecar is verified against the
 // downloaded artifact. The built-in update window stays off; the frontend
 // shows its own notice.
 func (s *AppService) setupUpdater() error {
+	if !updatesSupported() {
+		return nil
+	}
 	if s.app == nil {
 		return errors.New("アプリがまだ起動していません")
 	}
@@ -104,6 +115,9 @@ func (s *AppService) setupUpdater() error {
 // updateCheckInterval. The frontend kicks off the first check after it has
 // subscribed to update events.
 func (s *AppService) startUpdateChecks() {
+	if !updatesSupported() {
+		return
+	}
 	go func() {
 		ticker := time.NewTicker(updateCheckInterval)
 		defer ticker.Stop()
@@ -117,7 +131,7 @@ func (s *AppService) startUpdateChecks() {
 // verifies it. Only one flow runs at a time, and a flow that is already busy
 // or waiting for a restart is left alone.
 func (s *AppService) runUpdateFlow() {
-	if s.app == nil {
+	if !updatesSupported() || s.app == nil {
 		return
 	}
 	if !s.updateFlow.TryLock() {
@@ -156,6 +170,9 @@ func (s *AppService) GetUpdateStatus() UpdateStatus {
 // release exists it is downloaded and verified automatically; changes arrive
 // as "prisma:update" events.
 func (s *AppService) CheckForUpdates() error {
+	if !updatesSupported() {
+		return nil
+	}
 	if s.app == nil {
 		return errors.New("アプリがまだ起動していません")
 	}
@@ -166,6 +183,9 @@ func (s *AppService) CheckForUpdates() error {
 // RestartToUpdate replaces the application with the verified update and
 // relaunches it. The caller should save pending edits first.
 func (s *AppService) RestartToUpdate() error {
+	if !updatesSupported() {
+		return errors.New("この端末ではアプリ内更新に対応していません")
+	}
 	if s.app == nil {
 		return errors.New("アプリがまだ起動していません")
 	}
