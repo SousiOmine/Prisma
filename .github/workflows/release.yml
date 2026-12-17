@@ -26,6 +26,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libwebkitgtk-6.0-4
 
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate frontend bindings
+        run: wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"
+
       - name: Type-check and build frontend
         working-directory: frontend
         run: |
