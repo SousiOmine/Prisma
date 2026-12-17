@@ -100,6 +100,16 @@ func (s *AppService) CreateMemo(libraryID, notebookID string) (*core.MemoDetail,
 	return s.core.CreateMemo(libraryID, notebookID)
 }
 
+// DuplicateMemo creates a copy of a memo in the same notebook.
+func (s *AppService) DuplicateMemo(libraryID, memoID string) (*core.MemoDetail, error) {
+	return s.core.DuplicateMemo(libraryID, memoID)
+}
+
+// MoveMemo moves a memo to another notebook ("" for unfiled).
+func (s *AppService) MoveMemo(libraryID, memoID, targetNotebookID string) (*core.MemoDetail, error) {
+	return s.core.MoveMemo(libraryID, memoID, targetNotebookID)
+}
+
 // SaveMemo writes the title and body HTML of a memo to disk.
 func (s *AppService) SaveMemo(libraryID, memoID, title, bodyHTML string) (*core.MemoDetail, error) {
 	return s.core.SaveMemo(libraryID, memoID, title, bodyHTML)

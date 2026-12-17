@@ -143,6 +143,95 @@ func TestNotebookMemoFlow(t *testing.T) {
 	}
 }
 
+func TestDuplicateMemo(t *testing.T) {
+	c := newTestCore(t)
+	lib, _ := c.CreateLibrary("メモ")
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	nb, _ := c.CreateNotebook(lib.ID, "", "仕事")
+	m, _ := c.CreateMemo(lib.ID, nb.ID)
+	if _, err := c.SaveMemo(lib.ID, m.ID, "買い物リスト", "<p>りんご</p>"); err != nil {
+		t.Fatal(err)
+	}
+
+	dup, err := c.DuplicateMemo(lib.ID, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dup.ID == m.ID {
+		t.Fatal("duplicate reused the source memo ID")
+	}
+	if dup.Title != "買い物リスト のコピー" || dup.BodyHTML != "<p>りんご</p>" || dup.NotebookID != nb.ID {
+		t.Fatalf("dup = %+v", dup)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, "仕事", dup.ID+".html")); err != nil {
+		t.Fatalf("duplicate file not written: %v", err)
+	}
+	gotDup, err := c.GetMemo(lib.ID, dup.ID)
+	if err != nil || gotDup.Title != dup.Title || gotDup.BodyHTML != dup.BodyHTML {
+		t.Fatalf("gotDup = %+v, %v", gotDup, err)
+	}
+	if _, err := c.GetMemo(lib.ID, m.ID); err != nil {
+		t.Fatalf("source memo missing after duplicate: %v", err)
+	}
+	all, _ := c.ListMemos(lib.ID, ListFilter{NotebookID: nb.ID})
+	if len(all) != 2 {
+		t.Fatalf("notebook memos = %+v", all)
+	}
+}
+
+func TestMoveMemo(t *testing.T) {
+	c := newTestCore(t)
+	lib, _ := c.CreateLibrary("メモ")
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	work, _ := c.CreateNotebook(lib.ID, "", "仕事")
+	home, _ := c.CreateNotebook(lib.ID, "", "家事")
+	m, _ := c.CreateMemo(lib.ID, work.ID)
+	if _, err := c.SaveMemo(lib.ID, m.ID, "移動するメモ", "<p>本文</p>"); err != nil {
+		t.Fatal(err)
+	}
+
+	moved, err := c.MoveMemo(lib.ID, m.ID, home.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.NotebookID != home.ID || moved.Title != "移動するメモ" || moved.BodyHTML != "<p>本文</p>" {
+		t.Fatalf("moved = %+v", moved)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, "家事", m.ID+".html")); err != nil {
+		t.Fatalf("memo file not in target notebook: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, "仕事", m.ID+".html")); !os.IsNotExist(err) {
+		t.Fatal("memo file still exists in source notebook")
+	}
+	got, err := c.GetMemo(lib.ID, m.ID)
+	if err != nil || got.NotebookID != home.ID || got.BodyHTML != "<p>本文</p>" {
+		t.Fatalf("got after move = %+v, %v", got, err)
+	}
+	inWork, _ := c.ListMemos(lib.ID, ListFilter{NotebookID: work.ID})
+	inHome, _ := c.ListMemos(lib.ID, ListFilter{NotebookID: home.ID})
+	if len(inWork) != 0 || len(inHome) != 1 {
+		t.Fatalf("work = %+v, home = %+v", inWork, inHome)
+	}
+
+	unfiled, err := c.MoveMemo(lib.ID, m.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unfiled.NotebookID != "" {
+		t.Fatalf("unfiled = %+v", unfiled)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, m.ID+".html")); err != nil {
+		t.Fatalf("memo file not in library root: %v", err)
+	}
+	if _, err := c.MoveMemo(lib.ID, m.ID, "missing"); err == nil {
+		t.Fatal("moving to a missing notebook did not fail")
+	}
+}
+
 func TestRefreshPicksUpExternalFiles(t *testing.T) {
 	c := newTestCore(t)
 	lib, _ := c.CreateLibrary("メモ")

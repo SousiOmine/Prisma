@@ -648,6 +648,112 @@ func (c *Core) CreateMemo(libraryID, notebookID string) (*MemoDetail, error) {
 	return &d, nil
 }
 
+// DuplicateMemo writes a copy of a memo next to the original. The copy gets a
+// fresh ID and timestamps so syncing never confuses it with the source memo.
+func (c *Core) DuplicateMemo(libraryID, memoID string) (*MemoDetail, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	op, err := c.ensureOpenLocked(libraryID)
+	if err != nil {
+		return nil, err
+	}
+	row, err := op.store.GetMemo(memoID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, errors.New("メモが見つかりません")
+		}
+		return nil, err
+	}
+	doc, err := op.lib.ReadMemo(row.RelPath)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	copyDoc := *doc
+	copyDoc.ID = uuidv7.NewAt(now)
+	copyDoc.Title = duplicatedTitle(doc.Title)
+	copyDoc.Tags = append([]string(nil), doc.Tags...)
+	copyDoc.CreatedAt = now
+	copyDoc.UpdatedAt = now
+	copyDoc.TrashedFrom = ""
+
+	rel := vault.MemoRelPath(vault.NotebookRelOf(row.RelPath), copyDoc.ID)
+	stat, err := op.lib.WriteMemo(rel, &copyDoc)
+	if err != nil {
+		return nil, err
+	}
+	copyRow := store.MemoRow{
+		ID: copyDoc.ID, RelPath: rel, NotebookID: row.NotebookID,
+		Title: copyDoc.Title, BodyText: memo.PlainText(copyDoc.BodyHTML), Tags: copyDoc.Tags,
+		CreatedAt: memo.FormatTime(copyDoc.CreatedAt), UpdatedAt: memo.FormatTime(copyDoc.UpdatedAt),
+		FileMtime: stat.ModTime, FileSize: stat.Size,
+	}
+	if err := op.store.UpsertMemo(copyRow); err != nil {
+		return nil, err
+	}
+	d := detailFrom(&copyRow, libraryID, &copyDoc)
+	return &d, nil
+}
+
+func duplicatedTitle(title string) string {
+	if title == "" {
+		return ""
+	}
+	return title + " のコピー"
+}
+
+// MoveMemo moves a memo to another notebook ("" means unfiled) and updates
+// the index. The memo's ID, content, and timestamps do not change.
+func (c *Core) MoveMemo(libraryID, memoID, targetNotebookID string) (*MemoDetail, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	op, err := c.ensureOpenLocked(libraryID)
+	if err != nil {
+		return nil, err
+	}
+	row, err := op.store.GetMemo(memoID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, errors.New("メモが見つかりません")
+		}
+		return nil, err
+	}
+	targetRel := ""
+	if targetNotebookID != "" {
+		rows, err := op.store.Notebooks()
+		if err != nil {
+			return nil, err
+		}
+		found := false
+		for _, n := range rows {
+			if n.ID == targetNotebookID {
+				targetRel = n.RelPath
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, errors.New("ノートブックが見つかりません")
+		}
+	}
+	doc, err := op.lib.ReadMemo(row.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	newRel, err := op.lib.MoveMemo(row.RelPath, targetRel)
+	if err != nil {
+		return nil, err
+	}
+	row.RelPath = newRel
+	row.NotebookID = targetNotebookID
+	if err := op.store.UpsertMemo(*row); err != nil {
+		return nil, err
+	}
+	d := detailFrom(row, libraryID, doc)
+	return &d, nil
+}
+
 // SaveMemo writes the title and body HTML to the memo file and updates the
 // index. It returns the saved memo so the list can show the new title and
 // timestamp without another round trip.

@@ -13,6 +13,7 @@
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import EditorPane from './lib/EditorPane.svelte';
   import LibraryDialog from './lib/LibraryDialog.svelte';
+  import MoveNotebookDialog from './lib/MoveNotebookDialog.svelte';
   import NoteList from './lib/NoteList.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
@@ -35,6 +36,8 @@
   let currentMemo = $state<MemoDetail | null>(null);
   let memoLoading = $state(false);
   let searchQuery = $state('');
+  let moveTargetId = $state('');
+  let moveBusy = $state(false);
 
   let showLibraryDialog = $state(false);
   let confirm = $state<{
@@ -57,6 +60,9 @@
 
   const libraries = $derived(appState?.libraries ?? []);
   const flatNotebooks = $derived.by((): FlatNotebook[] => flattenNotebooks(notebooks));
+  const moveTarget = $derived.by(
+    () => memos.find((m) => m.id === moveTargetId) ?? (currentMemo?.id === moveTargetId ? currentMemo : null),
+  );
   const viewHeading = $derived.by(() => {
     if (searchQuery.trim()) return '検索結果';
     if (viewKind === 'notebook') return notebooks.find((n) => n.id === viewNotebookId)?.name ?? 'ノートブック';
@@ -274,8 +280,9 @@
 
   async function selectMemo(id: string) {
     if (id === selectedMemoId) return;
-    await editorRef?.flush?.();
     const seq = ++memoSeq;
+    await editorRef?.flush?.();
+    if (seq !== memoSeq) return;
     selectedMemoId = id;
     memoLoading = true;
     try {
@@ -304,10 +311,58 @@
       selectedMemoId = d.id;
       currentMemo = d;
       memoSeq++;
+      memoLoading = false;
       focusTitleToken++;
       void loadNotebooks();
     } catch (err) {
       showToast(errorMessage(err));
+    }
+  }
+
+  async function duplicateMemo(id: string) {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    await editorRef?.flush?.();
+    try {
+      const d = await AppService.DuplicateMemo(lib, id);
+      if (!d) return;
+      memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
+      selectedMemoId = d.id;
+      currentMemo = d;
+      memoSeq++;
+      memoLoading = false;
+      showToast('メモのコピーを作成しました');
+      void loadNotebooks();
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }
+
+  function openMoveDialog(id: string) {
+    moveTargetId = id;
+  }
+
+  function closeMoveDialog() {
+    if (!moveBusy) moveTargetId = '';
+  }
+
+  async function moveMemoToNotebook(targetNotebookId: string) {
+    const lib = activeLibraryId;
+    const id = moveTargetId;
+    if (!lib || !id || moveBusy) return;
+    moveBusy = true;
+    try {
+      await editorRef?.flush?.();
+      const d = await AppService.MoveMemo(lib, id, targetNotebookId);
+      if (!d) return;
+      if (currentMemo?.id === id) currentMemo = d;
+      moveTargetId = '';
+      showToast('メモを移動しました');
+      await Promise.all([loadMemos(), loadNotebooks()]);
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      moveBusy = false;
     }
   }
 
@@ -320,10 +375,13 @@
   }
 
   async function handleTrash(id: string) {
+    memoSeq++;
     try {
+      await editorRef?.flush?.();
       await AppService.TrashMemo(activeLibraryId, id);
       memos = memos.filter((m) => m.id !== id);
-      if (selectedMemoId === id) {
+      memoLoading = false;
+      if (selectedMemoId === id || currentMemo?.id === id) {
         selectedMemoId = '';
         currentMemo = null;
       }
@@ -476,6 +534,9 @@
       onSelect={selectMemo}
       onNew={newMemo}
       onQuery={handleQuery}
+      onDuplicate={duplicateMemo}
+      onMove={openMoveDialog}
+      onTrash={handleTrash}
       onRefresh={() => {
         void (async () => {
           await editorRef?.flush?.();
@@ -511,6 +572,17 @@
       onClose={() => (showLibraryDialog = false)}
       onOpenExisting={dialogOpenExisting}
       onCreate={dialogCreate}
+    />
+  {/if}
+
+  {#if moveTarget}
+    <MoveNotebookDialog
+      memoTitle={moveTarget.title}
+      currentNotebookId={moveTarget.notebookId}
+      notebooks={flatNotebooks}
+      busy={moveBusy}
+      onMove={moveMemoToNotebook}
+      onCancel={closeMoveDialog}
     />
   {/if}
 

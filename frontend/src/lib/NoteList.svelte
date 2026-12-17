@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { FileText, Plus, RefreshCw, Search, X } from '@lucide/svelte';
+  import { ContextMenu } from 'bits-ui';
+  import { Copy, FileText, FolderInput, Plus, RefreshCw, Search, Trash2, X } from '@lucide/svelte';
   import type { MemoSummary } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatListDate } from './format';
 
@@ -13,9 +14,25 @@
     onNew: () => void;
     onQuery: (q: string) => void;
     onRefresh: () => void;
+    onDuplicate: (id: string) => void;
+    onMove: (id: string) => void;
+    onTrash: (id: string) => void;
   }
 
-  let { memos, selectedId, heading, query, loading, onSelect, onNew, onQuery, onRefresh }: Props = $props();
+  let {
+    memos,
+    selectedId,
+    heading,
+    query,
+    loading,
+    onSelect,
+    onNew,
+    onQuery,
+    onRefresh,
+    onDuplicate,
+    onMove,
+    onTrash,
+  }: Props = $props();
 
   const emptyMessage = $derived(
     query.trim() ? `「${query.trim()}」に一致するメモがありません` : 'メモはまだありません',
@@ -56,19 +73,41 @@
 
   <div class="list-scroll" role="listbox" aria-label="メモ" aria-busy={loading}>
     {#each memos as m (m.id)}
-      <button
-        class="note-row"
-        class:selected={m.id === selectedId}
-        role="option"
-        aria-selected={m.id === selectedId}
-        onclick={() => onSelect(m.id)}
-      >
-        <span class="row-top">
-          <span class="row-title" class:untitled={!m.title}>{m.title || '無題'}</span>
-          <span class="row-date">{formatListDate(m.updatedAt)}</span>
-        </span>
-        <span class="row-snippet">{m.snippet || '本文はまだありません'}</span>
-      </button>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger class="note-context-trigger">
+          <button
+            class="note-row"
+            class:selected={m.id === selectedId}
+            role="option"
+            aria-selected={m.id === selectedId}
+            onclick={() => onSelect(m.id)}
+            oncontextmenu={() => onSelect(m.id)}
+          >
+            <span class="row-top">
+              <span class="row-title" class:untitled={!m.title}>{m.title || '無題'}</span>
+              <span class="row-date">{formatListDate(m.updatedAt)}</span>
+            </span>
+            <span class="row-snippet">{m.snippet || '本文はまだありません'}</span>
+          </button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content class="note-context-menu" sideOffset={4}>
+            <ContextMenu.Item class="note-menu-item" textValue="コピーを作成" onSelect={() => onDuplicate(m.id)}>
+              <Copy size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>コピーを作成</span>
+            </ContextMenu.Item>
+            <ContextMenu.Item class="note-menu-item" textValue="別のノートブックに移動" onSelect={() => onMove(m.id)}>
+              <FolderInput size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>別のノートブックに移動</span>
+            </ContextMenu.Item>
+            <ContextMenu.Separator class="note-menu-separator" />
+            <ContextMenu.Item class="note-menu-item danger" textValue="ごみ箱に移動" onSelect={() => onTrash(m.id)}>
+              <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>ごみ箱に移動</span>
+            </ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
     {:else}
       {#if !loading}
         <div class="empty">
@@ -213,6 +252,51 @@
     min-height: 0;
     overflow-y: auto;
     padding: 2px 8px 20px;
+  }
+
+  :global(.note-context-trigger) {
+    width: 100%;
+  }
+
+  :global(.note-context-menu) {
+    z-index: 60;
+    min-width: 208px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow-md);
+  }
+
+  :global(.note-menu-item) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+    user-select: none;
+  }
+
+  :global(.note-menu-item[data-highlighted]) {
+    background: var(--bg-hover);
+  }
+
+  :global(.note-menu-item.danger) {
+    color: var(--accent-ink);
+  }
+
+  :global(.note-menu-item svg) {
+    flex-shrink: 0;
+    opacity: 0.78;
+  }
+
+  :global(.note-menu-separator) {
+    height: 1px;
+    margin: 4px 7px;
+    background: var(--border);
   }
 
   .note-row {
