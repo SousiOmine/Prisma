@@ -77,6 +77,7 @@
 
   let focusTitleToken = $state(0);
   let editorRef = $state.raw<{ flush?: () => Promise<void> } | null>(null);
+  let settingsRef = $state.raw<{ back?: () => boolean } | null>(null);
 
   const libraries = $derived(appState?.libraries ?? []);
   const flatNotebooks = $derived.by((): FlatNotebook[] => flattenNotebooks(notebooks));
@@ -166,6 +167,7 @@
   // ネイティブ側の既定動作（アプリを閉じる）に任せる。
   function androidBack(): 'handled' | 'unhandled' {
     if (settingsOpen) {
+      if (settingsRef?.back?.()) return 'handled';
       settingsOpen = false;
       return 'handled';
     }
@@ -821,6 +823,7 @@
 
   {#if settingsOpen}
     <SettingsDialog
+      bind:this={settingsRef}
       {appearance}
       configDir={appState.configDir}
       dataDir={appState.dataDir}

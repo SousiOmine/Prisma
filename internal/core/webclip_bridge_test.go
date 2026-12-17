@@ -266,8 +266,8 @@ func TestWebClipTokens(t *testing.T) {
 	if !c.HasWebClipToken(token) || c.HasWebClipToken(strings.Repeat("cd", 32)) {
 		t.Fatal("token lookup is wrong")
 	}
-	if s, _ := c.WebClipSettings(); s.PairedCount != 1 {
-		t.Fatalf("paired count = %d", s.PairedCount)
+	if s, _ := c.WebClipSettings(); s.PairedCount != 1 || len(s.Clients) != 1 || s.Clients[0] != "Chromeの拡張機能" {
+		t.Fatalf("paired info = %d %v", s.PairedCount, s.Clients)
 	}
 
 	c.Close()

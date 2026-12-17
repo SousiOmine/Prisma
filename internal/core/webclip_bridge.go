@@ -66,6 +66,7 @@ type WebClipSettings struct {
 	Destination      WebClipDestination `json:"destination"`
 	Choices          []WebClipChoice    `json:"choices"`
 	PairedCount      int                `json:"pairedCount"`
+	Clients          []string           `json:"clients"`
 }
 
 // WebClipSettings returns the clip destination and the choices for it.
@@ -79,6 +80,18 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 	out := WebClipSettings{
 		Choices:     []WebClipChoice{},
 		PairedCount: len(c.dev.Settings.WebClip.Tokens),
+		Clients:     []string{},
+	}
+	seenClient := map[string]bool{}
+	for _, t := range c.dev.Settings.WebClip.Tokens {
+		name := strings.TrimSpace(t.Client)
+		if name == "" {
+			name = "ブラウザ拡張"
+		}
+		if !seenClient[name] {
+			seenClient[name] = true
+			out.Clients = append(out.Clients, name)
+		}
 	}
 	if dest, err := c.webClipDestinationLocked(false); err == nil {
 		out.Destination = dest
