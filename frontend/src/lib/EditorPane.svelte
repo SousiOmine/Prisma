@@ -315,74 +315,74 @@
         onkeydown={onTitleKey}
       />
 
-      <div class="toolbar" role="toolbar" aria-label="書式">
-        <button class="tool-btn" title={`元に戻す (${mod}Z)`} aria-label="元に戻す" disabled={!marks.canUndo}
-          onclick={() => editor?.chain().focus().undo().run()}>
-          <Undo2 size={17} />
-        </button>
-        <button class="tool-btn" title={`やり直す (${mod}Shift+Z)`} aria-label="やり直す" disabled={!marks.canRedo}
-          onclick={() => editor?.chain().focus().redo().run()}>
-          <Redo2 size={17} />
-        </button>
-        <span class="tool-sep" aria-hidden="true"></span>
-        <button class="tool-btn" class:is-active={marks.bold} title={`太字 (${mod}B)`} aria-label="太字" aria-pressed={marks.bold}
-          onclick={() => editor?.chain().focus().toggleBold().run()}>
-          <Bold size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.italic} title={`斜体 (${mod}I)`} aria-label="斜体" aria-pressed={marks.italic}
-          onclick={() => editor?.chain().focus().toggleItalic().run()}>
-          <Italic size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.underline} title={`下線 (${mod}U)`} aria-label="下線" aria-pressed={marks.underline}
-          onclick={() => editor?.chain().focus().toggleUnderline().run()}>
-          <Underline size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.strike} title="取り消し線" aria-label="取り消し線" aria-pressed={marks.strike}
-          onclick={() => editor?.chain().focus().toggleStrike().run()}>
-          <Strikethrough size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.code} title="インラインコード" aria-label="インラインコード" aria-pressed={marks.code}
-          onclick={() => editor?.chain().focus().toggleCode().run()}>
-          <Code size={17} />
-        </button>
-        <span class="tool-sep" aria-hidden="true"></span>
-        <button class="tool-btn" class:is-active={marks.h2} title="見出し" aria-label="見出し" aria-pressed={marks.h2}
-          onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>
-          <Heading2 size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.bullet} title="箇条書き" aria-label="箇条書き" aria-pressed={marks.bullet}
-          onclick={() => editor?.chain().focus().toggleBulletList().run()}>
-          <List size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.ordered} title="番号付きリスト" aria-label="番号付きリスト" aria-pressed={marks.ordered}
-          onclick={() => editor?.chain().focus().toggleOrderedList().run()}>
-          <ListOrdered size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.task} title="チェックリスト" aria-label="チェックリスト" aria-pressed={marks.task}
-          onclick={() => editor?.chain().focus().toggleTaskList().run()}>
-          <ListTodo size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.quote} title="引用" aria-label="引用" aria-pressed={marks.quote}
-          onclick={() => editor?.chain().focus().toggleBlockquote().run()}>
-          <TextQuote size={17} />
-        </button>
-        <button class="tool-btn" class:is-active={marks.codeBlock} title="コードブロック" aria-label="コードブロック" aria-pressed={marks.codeBlock}
-          onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>
-          <SquareCode size={17} />
-        </button>
-        <button class="tool-btn" title="区切り線" aria-label="区切り線"
-          onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
-          <Minus size={17} />
-        </button>
-        <span class="tool-sep" aria-hidden="true"></span>
-        <button class="tool-btn" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
-          onclick={insertTable}>
-          <Table2 size={17} />
-        </button>
-      </div>
-
       <div class="editor-content" bind:this={editorEl}></div>
     </div>
+  </div>
+
+  <div class="toolbar" role="toolbar" aria-label="書式">
+    <button class="tool-btn" title={`元に戻す (${mod}Z)`} aria-label="元に戻す" disabled={!marks.canUndo}
+      onclick={() => editor?.chain().focus().undo().run()}>
+      <Undo2 size={17} />
+    </button>
+    <button class="tool-btn" title={`やり直す (${mod}Shift+Z)`} aria-label="やり直す" disabled={!marks.canRedo}
+      onclick={() => editor?.chain().focus().redo().run()}>
+      <Redo2 size={17} />
+    </button>
+    <span class="tool-sep" aria-hidden="true"></span>
+    <button class="tool-btn" class:is-active={marks.bold} title={`太字 (${mod}B)`} aria-label="太字" aria-pressed={marks.bold}
+      onclick={() => editor?.chain().focus().toggleBold().run()}>
+      <Bold size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.italic} title={`斜体 (${mod}I)`} aria-label="斜体" aria-pressed={marks.italic}
+      onclick={() => editor?.chain().focus().toggleItalic().run()}>
+      <Italic size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.underline} title={`下線 (${mod}U)`} aria-label="下線" aria-pressed={marks.underline}
+      onclick={() => editor?.chain().focus().toggleUnderline().run()}>
+      <Underline size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.strike} title="取り消し線" aria-label="取り消し線" aria-pressed={marks.strike}
+      onclick={() => editor?.chain().focus().toggleStrike().run()}>
+      <Strikethrough size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.code} title="インラインコード" aria-label="インラインコード" aria-pressed={marks.code}
+      onclick={() => editor?.chain().focus().toggleCode().run()}>
+      <Code size={17} />
+    </button>
+    <span class="tool-sep" aria-hidden="true"></span>
+    <button class="tool-btn" class:is-active={marks.h2} title="見出し" aria-label="見出し" aria-pressed={marks.h2}
+      onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>
+      <Heading2 size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.bullet} title="箇条書き" aria-label="箇条書き" aria-pressed={marks.bullet}
+      onclick={() => editor?.chain().focus().toggleBulletList().run()}>
+      <List size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.ordered} title="番号付きリスト" aria-label="番号付きリスト" aria-pressed={marks.ordered}
+      onclick={() => editor?.chain().focus().toggleOrderedList().run()}>
+      <ListOrdered size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.task} title="チェックリスト" aria-label="チェックリスト" aria-pressed={marks.task}
+      onclick={() => editor?.chain().focus().toggleTaskList().run()}>
+      <ListTodo size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.quote} title="引用" aria-label="引用" aria-pressed={marks.quote}
+      onclick={() => editor?.chain().focus().toggleBlockquote().run()}>
+      <TextQuote size={17} />
+    </button>
+    <button class="tool-btn" class:is-active={marks.codeBlock} title="コードブロック" aria-label="コードブロック" aria-pressed={marks.codeBlock}
+      onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>
+      <SquareCode size={17} />
+    </button>
+    <button class="tool-btn" title="区切り線" aria-label="区切り線"
+      onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
+      <Minus size={17} />
+    </button>
+    <span class="tool-sep" aria-hidden="true"></span>
+    <button class="tool-btn" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
+      onclick={insertTable}>
+      <Table2 size={17} />
+    </button>
   </div>
 
   {#if cellMenu}
@@ -466,7 +466,7 @@
   .ed-inner {
     max-width: 800px;
     margin: 0 auto;
-    padding: 8px 56px 140px;
+    padding: 8px 56px 56px;
   }
 
   .title-input {
@@ -491,18 +491,15 @@
   }
 
   .toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 3;
     display: flex;
+    flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 1px;
-    margin: 0 -6px 8px;
-    padding: 5px 6px;
-    border-radius: 10px;
-    background: var(--toolbar-bg);
-    backdrop-filter: blur(8px);
+    padding: 6px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
   }
 
   .tool-btn {
@@ -590,7 +587,7 @@
     }
 
     .ed-inner {
-      padding: 4px 16px 110px;
+      padding: 4px 16px 32px;
     }
 
     .title-input {
@@ -598,8 +595,7 @@
     }
 
     .toolbar {
-      margin: 0 -4px 8px;
-      padding: 4px;
+      padding: 4px 6px;
     }
 
     .tool-btn {
