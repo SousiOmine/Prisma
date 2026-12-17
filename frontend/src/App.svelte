@@ -21,7 +21,7 @@
   import UpdateDialog from './lib/UpdateDialog.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
-  import { applyAppearance, watchSystemTheme } from './lib/appearance';
+  import { applyAppearance, applySafeArea, resolvedDark, watchSystemTheme } from './lib/appearance';
   import { errorMessage } from './lib/format';
   import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
 
@@ -107,6 +107,7 @@
     void boot();
     void initUpdates();
     void fetchVersion();
+    void refreshSafeArea();
     const mq = window.matchMedia('(max-width: 840px)');
     const syncNarrow = () => {
       narrow = mq.matches;
@@ -114,21 +115,37 @@
     };
     syncNarrow();
     mq.addEventListener('change', syncNarrow);
-    const unwatchTheme = watchSystemTheme(() => applyAppearance(appearance));
+    const unwatchTheme = watchSystemTheme(() => syncTheme());
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('resize', refreshSafeArea);
     return () => {
       updateUnsubscribe?.();
       mq.removeEventListener('change', syncNarrow);
       unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);
       window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('resize', refreshSafeArea);
     };
   });
 
   $effect(() => {
-    applyAppearance(appearance);
+    syncTheme();
   });
+
+  function syncTheme() {
+    applyAppearance(appearance);
+    const dark = resolvedDark(appearance.theme);
+    void AppService.SetSystemBars(dark).catch(() => {});
+  }
+
+  async function refreshSafeArea() {
+    try {
+      applySafeArea(await AppService.SafeArea());
+    } catch {
+      // システムバー余白が取れない環境では 0 のまま。
+    }
+  }
 
   async function fetchVersion() {
     try {
@@ -693,8 +710,8 @@
     display: grid;
     grid-template-columns: var(--sidebar-width) var(--list-width) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
   }
 
@@ -713,16 +730,50 @@
     border-right: none;
   }
 
+  @keyframes pane-from-left {
+    from {
+      opacity: 0.4;
+      transform: translateX(-22px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes pane-from-right {
+    from {
+      opacity: 0.4;
+      transform: translateX(22px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes pane-fade {
+    from {
+      opacity: 0.5;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
   .app-shell.narrow[data-pane='sidebar'] :global(.sidebar) {
     display: flex;
+    animation: pane-from-left 0.24s var(--ease-out);
   }
 
   .app-shell.narrow[data-pane='list'] :global(.list-pane) {
     display: flex;
+    animation: pane-fade 0.18s ease-out;
   }
 
   .app-shell.narrow[data-pane='editor'] :global(.editor-pane) {
     display: flex;
+    animation: pane-from-right 0.24s var(--ease-out);
   }
 
   .boot {
@@ -765,7 +816,7 @@
   .toast {
     position: fixed;
     left: 50%;
-    bottom: 26px;
+    bottom: calc(26px + var(--safe-bottom));
     z-index: 100;
     padding: 9px 16px;
     border-radius: 999px;
@@ -774,5 +825,17 @@
     font-size: 12.5px;
     box-shadow: var(--shadow-md);
     transform: translateX(-50%);
+    animation: toast-in 0.24s var(--ease-out);
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 10px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
   }
 </style>

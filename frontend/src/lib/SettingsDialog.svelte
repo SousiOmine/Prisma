@@ -125,6 +125,7 @@
   }
 
   .dialog {
+    animation: dialog-in 0.22s var(--ease-out);
     position: relative;
     width: min(460px, 100%);
     max-height: 100%;

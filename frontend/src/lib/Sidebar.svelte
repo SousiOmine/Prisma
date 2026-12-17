@@ -210,6 +210,7 @@
     margin-left: auto;
     border-radius: 50%;
     color: var(--text-tertiary);
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }
 
   .nav-close:hover {
@@ -217,10 +218,16 @@
     color: var(--text);
   }
 
+  .nav-close:active {
+    transform: scale(0.88);
+  }
+
   .sidebar-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scroll-behavior: smooth;
+    overscroll-behavior: contain;
     padding: 6px 10px 16px;
   }
 
@@ -249,6 +256,10 @@
     white-space: nowrap;
   }
 
+  .lib-name {
+    transition: color 0.12s ease;
+  }
+
   .lib-name:hover {
     color: var(--text-secondary);
   }
@@ -261,7 +272,7 @@
     border-radius: 6px;
     color: var(--text-tertiary);
     opacity: 0;
-    transition: opacity 0.12s ease, background 0.12s ease;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
   }
 
   .library:hover .lib-action,
@@ -290,11 +301,15 @@
     border-radius: 8px;
     font-size: 13.5px;
     color: var(--text);
-    transition: background 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }
 
   .nav-item:hover {
     background: var(--bg-hover);
+  }
+
+  .nav-item:active {
+    transform: scale(0.985);
   }
 
   .nav-item.active {
@@ -419,10 +434,15 @@
     border-radius: 8px;
     font-size: 13px;
     color: var(--text-secondary);
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }
 
   .add-library:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+
+  .add-library:active {
+    transform: scale(0.98);
   }
 </style>

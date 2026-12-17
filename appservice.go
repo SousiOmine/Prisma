@@ -44,6 +44,18 @@ func (s *AppService) SetAppearance(theme, accent string) (core.Appearance, error
 	return s.core.SetAppearance(theme, accent)
 }
 
+// SafeArea returns the system-bar insets of the web view as JSON in device
+// pixels: {"top":..,"bottom":..,"left":..,"right":..}. It is empty on
+// platforms without such insets.
+func (s *AppService) SafeArea() string {
+	return application.Mobile.SafeAreaJSON()
+}
+
+// SetSystemBars adapts the native status-bar icons to the app theme.
+func (s *AppService) SetSystemBars(dark bool) {
+	setSystemBars(dark)
+}
+
 // AddLibraryFromDialog shows the folder picker and adds the chosen folder as
 // a library. It returns nil when the user cancels.
 func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {

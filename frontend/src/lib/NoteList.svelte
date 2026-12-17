@@ -123,16 +123,21 @@
           <span class="empty-icon"><FileText size={22} strokeWidth={1.6} /></span>
           <p>{emptyMessage}</p>
           {#if !query.trim()}
-            <p class="empty-hint">右上の ＋ から新しいメモを作成できます</p>
+            <p class="empty-hint">「＋」から新しいメモを作成できます</p>
           {/if}
         </div>
       {/if}
     {/each}
   </div>
+
+  <button class="new-fab" title="新しいメモ" aria-label="新しいメモ" onclick={onNew}>
+    <Plus size={26} strokeWidth={2.4} />
+  </button>
 </section>
 
 <style>
   .list-pane {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -198,6 +203,15 @@
   .icon-btn:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+
+  .icon-btn:active {
+    transform: scale(0.9);
+  }
+
+  .icon-btn,
+  .clear-btn {
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }
 
   .new-btn {
@@ -275,6 +289,7 @@
 
   :global(.note-context-menu) {
     z-index: 60;
+    animation: menu-in 0.16s var(--ease-out);
     min-width: 208px;
     padding: 5px;
     border: 1px solid var(--border);
@@ -320,11 +335,15 @@
     margin-bottom: 2px;
     padding: 10px 12px 11px;
     border-radius: 11px;
-    transition: background 0.1s ease;
+    transition: background 0.12s ease, transform 0.1s ease;
   }
 
   .note-row:hover {
     background: var(--bg-hover);
+  }
+
+  .note-row:active {
+    transform: scale(0.992);
   }
 
   .note-row.selected,
@@ -421,6 +440,57 @@
 
     .list-scroll {
       padding: 2px 6px 20px;
+    }
+  }
+
+  .new-fab {
+    display: none;
+  }
+
+  /* 縦画面のスマホ表示では新規メモの＋を押しやすい右下に置く。 */
+  @media (max-width: 840px) and (orientation: portrait) {
+    .head-actions .new-btn {
+      display: none;
+    }
+
+    .new-fab {
+      position: absolute;
+      right: 18px;
+      bottom: 20px;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--on-accent);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+      transition: background 0.12s ease, transform 0.12s ease;
+      animation: fab-in 0.24s var(--ease-out);
+    }
+
+    .new-fab:hover {
+      background: var(--accent-hover);
+    }
+
+    .new-fab:active {
+      transform: scale(0.92);
+    }
+
+    .list-scroll {
+      padding-bottom: 96px;
+    }
+  }
+
+  @keyframes fab-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.9);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 </style>

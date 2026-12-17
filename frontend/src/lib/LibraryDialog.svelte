@@ -98,6 +98,7 @@
 
 <style>
   .overlay {
+    animation: overlay-in 0.16s ease-out;
     position: fixed;
     inset: 0;
     z-index: 60;
@@ -108,6 +109,7 @@
   }
 
   .dialog {
+    animation: dialog-in 0.22s var(--ease-out);
     position: relative;
     width: min(440px, 100%);
     padding: 24px 24px 22px;

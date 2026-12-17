@@ -431,12 +431,16 @@
     margin-left: -10px;
     border-radius: 50%;
     color: var(--text-secondary);
-    transition: background 0.12s ease, color 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }
 
   .back-btn:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+
+  .back-btn:active {
+    transform: scale(0.88);
   }
 
   .ed-meta {
@@ -461,6 +465,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scroll-behavior: smooth;
+    overscroll-behavior: contain;
   }
 
   .ed-inner {
@@ -509,12 +515,16 @@
     height: 30px;
     border-radius: 7px;
     color: var(--text-secondary);
-    transition: background 0.1s ease, color 0.1s ease;
+    transition: background 0.1s ease, color 0.1s ease, transform 0.1s ease;
   }
 
   .tool-btn:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text);
+  }
+
+  .tool-btn:active:not(:disabled) {
+    transform: scale(0.86);
   }
 
   .tool-btn.is-active {
@@ -543,6 +553,7 @@
     position: fixed;
     z-index: 85;
     min-width: 184px;
+    animation: menu-in 0.15s var(--ease-out);
     padding: 5px;
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -559,6 +570,7 @@
     font-size: 13px;
     color: var(--text);
     text-align: left;
+    transition: background 0.1s ease;
   }
 
   .cell-menu-item:hover {
@@ -594,13 +606,28 @@
       font-size: 24px;
     }
 
+    /* 狭い画面では書式ボタンを大きくし、8 個 × 2 段に並べる。 */
     .toolbar {
-      padding: 4px 6px;
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 2px;
+      padding: 6px 4px;
+    }
+
+    .tool-sep {
+      display: none;
     }
 
     .tool-btn {
-      width: 32px;
-      height: 32px;
+      justify-self: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+    }
+
+    .tool-btn :global(svg) {
+      width: 20px;
+      height: 20px;
     }
   }
 </style>

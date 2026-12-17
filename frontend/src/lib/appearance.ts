@@ -82,6 +82,10 @@ function palette(accent: string, dark: boolean): Palette {
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
+let lastDark: boolean | null = null;
+let lastAccent = '';
+let themeTimer: ReturnType<typeof setTimeout> | undefined;
+
 /** Resolves the theme to light or dark, following the OS when asked. */
 export function resolvedDark(theme: string): boolean {
   if (theme === 'dark') return true;
@@ -89,12 +93,20 @@ export function resolvedDark(theme: string): boolean {
   return darkQuery.matches;
 }
 
-/** Writes the theme and accent colour to the document. */
+/** Writes the theme and accent colour to the document. Changing the theme or
+ * accent fades colours for a moment so the switch does not flash. */
 export function applyAppearance(appearance: AppearanceValue): void {
   const root = document.documentElement;
   const dark = resolvedDark(appearance.theme);
-  root.dataset.theme = dark ? 'dark' : 'light';
   const accent = /^#[0-9a-f]{6}$/i.test(appearance.accent) ? appearance.accent : DEFAULT_ACCENT;
+  if (lastDark !== null && (lastDark !== dark || lastAccent !== accent.toLowerCase())) {
+    root.classList.add('theme-transition');
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(() => root.classList.remove('theme-transition'), 320);
+  }
+  lastDark = dark;
+  lastAccent = accent.toLowerCase();
+  root.dataset.theme = dark ? 'dark' : 'light';
   const p = palette(accent, dark);
   const style = root.style;
   style.setProperty('--accent', accent);
@@ -111,4 +123,25 @@ export function applyAppearance(appearance: AppearanceValue): void {
 export function watchSystemTheme(handler: () => void): () => void {
   darkQuery.addEventListener('change', handler);
   return () => darkQuery.removeEventListener('change', handler);
+}
+
+/** Applies the system-bar insets from AppService.SafeArea() to CSS variables.
+ * The native side reports device pixels; CSS pixels are device pixels divided
+ * by the device pixel ratio. An empty string means no insets. */
+export function applySafeArea(raw: string): void {
+  const style = document.documentElement.style;
+  let insets: { top?: number; bottom?: number; left?: number; right?: number } = {};
+  if (raw) {
+    try {
+      insets = JSON.parse(raw) ?? {};
+    } catch {
+      insets = {};
+    }
+  }
+  const dpr = window.devicePixelRatio || 1;
+  const toCss = (v: unknown) => `${Math.max(0, Number(v) || 0) / dpr}px`;
+  style.setProperty('--safe-top', toCss(insets.top));
+  style.setProperty('--safe-bottom', toCss(insets.bottom));
+  style.setProperty('--safe-left', toCss(insets.left));
+  style.setProperty('--safe-right', toCss(insets.right));
 }
