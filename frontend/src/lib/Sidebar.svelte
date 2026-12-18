@@ -322,7 +322,7 @@
     border-radius: 8px;
     color: var(--text);
     font-size: 13.5px;
-    font-weight: 600;
+    font-weight: 400;
     transition: background 0.12s ease, transform 0.1s ease;
   }
 
