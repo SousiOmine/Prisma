@@ -45,12 +45,22 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - ログイン時の自動起動は初期値で有効。ログイン起動は `--autostart` 付きで行われ、ウィンドウを隠したまま始まる。設定画面の「起動」で切り替え、端末設定の `autostart` に保存する。Linux と Windows は Wails の Autostart を使い、macOS は `--autostart` を渡すため自前の LaunchAgent plist を書く。
 - 拡張を変えたら `cd extension && bun run check && bun run build` も通す。Chrome は `--load-extension` で読み込み、Firefox は一時アドオンとして `dist/firefox` を読み込んで確認する。
 
+## CLI
+
+- `cmd/prisma` が単体の `prisma` コマンド。Wails を起動せず `internal/core` を直接使い、アプリと同じライブラリフォルダ・端末設定・索引を共有する。
+- 出力は既定が整形テキスト。`--json` を付けたときだけ `{"ok":true,"data":…}` か `{"ok":false,"error":{"code":…}}` を標準出力に1つ返す。終了コードは 0 成功、1 入力・内容エラー、2 見つからない・曖昧、3 I/O・内部エラー。
+- メモ本文を書き換えるコマンドは持たない。`memo path` と `memo create` が絶対パスを返し、利用者は HTML ファイルを直接編集する。`memo touch` が `prisma:updated` と索引を更新し、`memo check` がメタ情報・エディタが扱うタグ・添付参照を検査する。`memo get` と `memo search` は本文を Markdown にして返す。
+- 対象は ID のほか、一意な名前・タイトル・パスと 8 文字以上の ID 接頭辞。複数一致したら推測せず候補を返す。読み取りの前に対象ライブラリを再スキャンする。
+- `internal/htmlmd` が HTML から Markdown への変換、`internal/memocheck` がメモファイルの検査。`memo check` の許容タグは Tiptap のスキーマに合わせ、エディタの拡張を変えたら更新する。
+- ビルドは `go build -o bin/prisma-cli ./cmd/prisma`。リリース資産の実行ファイル名は `prisma` または `prisma.exe`。テストは `go test ./internal/cli/...` ほか `go test ./internal/...` に含まれる。
+
 ## 構成と約束
 
 - `main.go` が Wails の起動。`appservice.go` の `AppService` が唯一の Wails サービスで、公開メソッドがバインディングになる。
 - ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` が持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
 - Go は標準スタイルでエラーは日本語。SQL は明示的に書き、`internal/store` 以外から触らない。TypeScript は strict、Svelte 5 の runes、CSS はトークンだけを使う。
 - 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
+- CLI を変えたら `go test ./internal/cli/... ./internal/htmlmd/... ./internal/memocheck/...` と `go build ./cmd/prisma` も通す。
 - Android は `wails3 task android:build` でデバッグビルド、`wails3 task android:package:fat` で arm64 と x86_64 の release APK を `bin/prisma.apk` に作る。ANDROID_HOME、NDK、JDK 17 以上が要る。Android では端末設定・索引・ライブラリをアプリ専用領域に置き、自動更新は行わない。戻る操作は `OnBackPressedDispatcher` に登録したコールバックで受け、`window.__prismaAndroidBack()` が `handled` を返す間は消費する。Android 16 では `onBackPressed()` が呼ばれないため、オーバーライドで実装しない。
 - 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
 - コミットは Conventional Commits 風の接頭辞と日本語の要約。このファイルを大きくしない。詳細はコードを読む。
