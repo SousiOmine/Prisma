@@ -11,7 +11,7 @@
 
   let { defaultParent, onClose, onOpenExisting, onCreate }: Props = $props();
 
-  let name = $state('');
+  let name = $state('デフォルトライブラリ');
   let busy = $state(false);
   let error = $state('');
 

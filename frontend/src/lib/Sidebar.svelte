@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Folder, Gem, Inbox, NotebookText, Plus, Settings, X } from '@lucide/svelte';
+  import { Check, ChevronDown, Folder, Gem, Inbox, NotebookText, Plus, Settings, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -38,6 +38,46 @@
     onCloseNav,
     footer,
   }: Props = $props();
+
+  const libraries = $derived(appState.libraries ?? []);
+  const activeLib = $derived(libraries.find((l) => l.id === activeLibraryId) ?? null);
+
+  let libPickerOpen = $state(false);
+  let libPickerEl = $state<HTMLDivElement | undefined>(undefined);
+
+  $effect(() => {
+    if (!libPickerOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (libPickerEl && !libPickerEl.contains(e.target as Node)) libPickerOpen = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        libPickerOpen = false;
+      }
+    };
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  });
+
+  function pickLibrary(id: string) {
+    libPickerOpen = false;
+    if (id !== activeLibraryId) onSelect(id, 'all');
+  }
+
+  function selectView(kind: ViewKind, notebookId = '') {
+    libPickerOpen = false;
+    onSelect(activeLibraryId, kind, notebookId);
+  }
+
+  function startCreate(parentId: string) {
+    libPickerOpen = false;
+    beginCreate(activeLibraryId, parentId);
+  }
 
   let creating = $state<{ libraryId: string; parentId: string } | null>(null);
   let newName = $state('');
@@ -84,75 +124,136 @@
     <span class="brand-mark"><Gem size={19} strokeWidth={2.1} aria-hidden="true" /></span>
     <span class="brand-name">Prisma</span>
     {#if narrow}
-      <button class="nav-close" aria-label="閉じる" onclick={() => onCloseNav?.()}>
+      <button
+        class="nav-close"
+        aria-label="閉じる"
+        onclick={() => {
+          libPickerOpen = false;
+          onCloseNav?.();
+        }}
+      >
         <X size={17} />
       </button>
     {/if}
   </div>
 
-  <div class="sidebar-scroll">
-    {#each appState.libraries ?? [] as lib (lib.id)}
-      {@const isActive = lib.id === activeLibraryId}
-      <section class="library">
-        <div class="lib-head">
-          <button class="lib-name" title={lib.path} onclick={() => onSelect(lib.id, 'all')}>{lib.name}</button>
-          {#if isActive && !lib.missing}
-            <button class="lib-action" title="ノートブックを追加" aria-label="ノートブックを追加"
-              onclick={() => beginCreate(lib.id, '')}>
-              <Plus size={15} />
+  <div class="lib-picker" bind:this={libPickerEl}>
+    <button
+      class="lib-trigger"
+      aria-expanded={libPickerOpen}
+      aria-controls="library-picker-list"
+      onclick={() => (libPickerOpen = !libPickerOpen)}
+    >
+      <span class="lib-trigger-name">{activeLib?.name ?? 'ライブラリ'}</span>
+      <ChevronDown size={15} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+    {#if libPickerOpen}
+      <div class="lib-menu" id="library-picker-list">
+        {#each libraries as lib (lib.id)}
+          <div class="lib-menu-row">
+            <button
+              class="lib-menu-item"
+              aria-current={lib.id === activeLibraryId ? 'true' : undefined}
+              onclick={() => pickLibrary(lib.id)}
+            >
+              <span class="lib-menu-name">{lib.name}</span>
+              {#if lib.missing}<span class="lib-menu-missing">フォルダが見つかりません</span>{/if}
+              {#if lib.id === activeLibraryId}
+                <Check size={15} strokeWidth={2.4} aria-hidden="true" />
+              {/if}
             </button>
-          {/if}
-          <button class="lib-action" title="ライブラリを一覧から外す" aria-label="ライブラリを一覧から外す"
-            onclick={() => onRemoveLibrary(lib)}>
-            <X size={14} />
+            <button
+              class="lib-menu-remove"
+              title="ライブラリを一覧から外す"
+              aria-label={`${lib.name}を一覧から外す`}
+              onclick={() => {
+                libPickerOpen = false;
+                onRemoveLibrary(lib);
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="sidebar-scroll">
+    {#if activeLib?.missing}
+      <p class="lib-warning">フォルダが見つかりません</p>
+    {:else if activeLib}
+      <button class="nav-item" class:active={viewKind === 'all'} onclick={() => selectView('all')}>
+        <NotebookText size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span class="label">すべてのメモ</span>
+      </button>
+
+      <div class="nb-head">
+        <span class="nb-head-title">ノートブック</span>
+        <button
+          class="nb-head-add"
+          title="ノートブックを追加"
+          aria-label="ノートブックを追加"
+          onclick={() => startCreate('')}
+        >
+          <Plus size={15} />
+        </button>
+      </div>
+
+      {#if creating && creating.libraryId === activeLibraryId && creating.parentId === ''}
+        {@render nameInput(0)}
+      {/if}
+
+      {#each notebooks as nb (nb.id)}
+        <div class="nb-row" style="--depth:{nb.depth}">
+          <button
+            class="nav-item"
+            class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
+            onclick={() => selectView('notebook', nb.id)}
+          >
+            <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span class="label">{nb.name}</span>
+            {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
+          </button>
+          <button
+            class="nb-add"
+            title="サブノートブックを追加"
+            aria-label="サブノートブックを追加"
+            onclick={() => startCreate(nb.id)}
+          >
+            <Plus size={14} />
           </button>
         </div>
-
-        {#if lib.missing}
-          <p class="lib-warning">フォルダが見つかりません</p>
-        {:else}
-          <button class="nav-item" class:active={isActive && viewKind === 'all'} onclick={() => onSelect(lib.id, 'all')}>
-            <NotebookText size={16} strokeWidth={1.9} aria-hidden="true" />
-            <span class="label">すべてのメモ</span>
-          </button>
-
-          {#if isActive}
-            {#each notebooks as nb (nb.id)}
-              <div class="nb-row" style="--depth:{nb.depth}">
-                <button class="nav-item" class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
-                  onclick={() => onSelect(lib.id, 'notebook', nb.id)}>
-                  <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
-                  <span class="label">{nb.name}</span>
-                  {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
-                </button>
-                <button class="nb-add" title="サブノートブックを追加" aria-label="サブノートブックを追加"
-                  onclick={() => beginCreate(lib.id, nb.id)}>
-                  <Plus size={14} />
-                </button>
-              </div>
-              {#if creating && creating.libraryId === lib.id && creating.parentId === nb.id}
-                {@render nameInput(nb.depth + 1)}
-              {/if}
-            {/each}
-            {#if creating && creating.libraryId === lib.id && creating.parentId === ''}
-              {@render nameInput(0)}
-            {/if}
-            <button class="nav-item" class:active={isActive && viewKind === 'unfiled'} onclick={() => onSelect(lib.id, 'unfiled')}>
-              <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
-              <span class="label">未分類</span>
-            </button>
-          {/if}
+        {#if creating && creating.libraryId === activeLibraryId && creating.parentId === nb.id}
+          {@render nameInput(nb.depth + 1)}
         {/if}
-      </section>
-    {/each}
+      {/each}
+
+      <button class="nav-item" class:active={viewKind === 'unfiled'} onclick={() => selectView('unfiled')}>
+        <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span class="label">未分類</span>
+      </button>
+    {/if}
   </div>
 
   <div class="sidebar-foot">
     {@render footer?.()}
-    <button class="add-library" onclick={onOpenAddLibrary}>
+    <button
+      class="add-library"
+      onclick={() => {
+        libPickerOpen = false;
+        onOpenAddLibrary();
+      }}
+    >
       <Plus size={16} aria-hidden="true" /> ライブラリを追加
     </button>
-    <button class="add-library" onclick={onOpenSettings}>
+    <button
+      class="add-library"
+      onclick={() => {
+        libPickerOpen = false;
+        onOpenSettings();
+      }}
+    >
       <Settings size={16} aria-hidden="true" /> 設定
     </button>
   </div>
@@ -222,73 +323,171 @@
     transform: scale(0.88);
   }
 
+  .lib-picker {
+    position: relative;
+    margin: 0 10px 6px;
+  }
+
+  .lib-trigger {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 34px;
+    padding: 0 9px 0 11px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    box-shadow: var(--shadow-sm);
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+
+  .lib-trigger:hover {
+    border-color: var(--border-strong);
+  }
+
+  .lib-trigger-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lib-trigger :global(svg) {
+    flex-shrink: 0;
+    color: var(--text-tertiary);
+  }
+
+  .lib-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    max-height: min(320px, 60vh);
+    overflow-y: auto;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow-md);
+    animation: menu-in 0.16s var(--ease-out);
+  }
+
+  .lib-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .lib-menu-item {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .lib-menu-item:hover {
+    background: var(--bg-hover);
+  }
+
+  .lib-menu-item[aria-current='true'] {
+    font-weight: 600;
+  }
+
+  .lib-menu-item :global(svg) {
+    flex-shrink: 0;
+    color: var(--accent-ink);
+  }
+
+  .lib-menu-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lib-menu-missing {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-tertiary);
+  }
+
+  .lib-menu-remove {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--text-tertiary);
+    opacity: 0.6;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+
+  .lib-menu-remove:hover,
+  .lib-menu-remove:focus-visible {
+    opacity: 1;
+    background: var(--bg-hover);
+    color: var(--accent-ink);
+  }
+
   .sidebar-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     scroll-behavior: smooth;
     overscroll-behavior: contain;
-    padding: 6px 10px 16px;
+    padding: 2px 10px 16px;
   }
 
-  .library + .library {
-    margin-top: 16px;
+  .lib-warning {
+    margin: 8px 10px 6px;
+    font-size: 12px;
+    color: var(--text-tertiary);
   }
 
-  .lib-head {
+  .nb-head {
     display: flex;
     align-items: center;
     gap: 2px;
     min-height: 26px;
-    padding: 0 4px 2px 10px;
+    margin-top: 14px;
+    padding: 0 2px 2px 10px;
   }
 
-  .lib-name {
+  .nb-head-title {
     flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    padding: 2px 0;
     font-size: 11.5px;
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--text-tertiary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  .lib-name {
-    transition: color 0.12s ease;
-  }
-
-  .lib-name:hover {
-    color: var(--text-secondary);
-  }
-
-  .lib-action {
+  .nb-head-add {
     display: grid;
     place-items: center;
     width: 22px;
     height: 22px;
     border-radius: 6px;
     color: var(--text-tertiary);
-    opacity: 0;
-    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease;
   }
 
-  .library:hover .lib-action,
-  .lib-action:focus-visible {
-    opacity: 1;
-  }
-
-  .lib-action:hover {
+  .nb-head-add:hover {
     background: var(--bg-hover);
     color: var(--text);
-  }
-
-  .lib-warning {
-    margin: 2px 10px 6px;
-    font-size: 12px;
-    color: var(--text-tertiary);
   }
 
   .nav-item {
