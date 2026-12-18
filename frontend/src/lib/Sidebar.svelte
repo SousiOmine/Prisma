@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, ChevronDown, Folder, Gem, Inbox, NotebookText, Plus, Settings, X } from '@lucide/svelte';
+  import { Check, ChevronDown, Folder, Inbox, LibraryBig, NotebookText, Plus, Settings, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -120,10 +120,8 @@
 </script>
 
 <aside class="sidebar" aria-label="ライブラリとノートブック">
-  <div class="brand">
-    <span class="brand-mark"><Gem size={19} strokeWidth={2.1} aria-hidden="true" /></span>
-    <span class="brand-name">Prisma</span>
-    {#if narrow}
+  {#if narrow}
+    <div class="sidebar-top">
       <button
         class="nav-close"
         aria-label="閉じる"
@@ -134,50 +132,8 @@
       >
         <X size={17} />
       </button>
-    {/if}
-  </div>
-
-  <div class="lib-picker" bind:this={libPickerEl}>
-    <button
-      class="lib-trigger"
-      aria-expanded={libPickerOpen}
-      aria-controls="library-picker-list"
-      onclick={() => (libPickerOpen = !libPickerOpen)}
-    >
-      <span class="lib-trigger-name">{activeLib?.name ?? 'ライブラリ'}</span>
-      <ChevronDown size={15} strokeWidth={2.1} aria-hidden="true" />
-    </button>
-    {#if libPickerOpen}
-      <div class="lib-menu" id="library-picker-list">
-        {#each libraries as lib (lib.id)}
-          <div class="lib-menu-row">
-            <button
-              class="lib-menu-item"
-              aria-current={lib.id === activeLibraryId ? 'true' : undefined}
-              onclick={() => pickLibrary(lib.id)}
-            >
-              <span class="lib-menu-name">{lib.name}</span>
-              {#if lib.missing}<span class="lib-menu-missing">フォルダが見つかりません</span>{/if}
-              {#if lib.id === activeLibraryId}
-                <Check size={15} strokeWidth={2.4} aria-hidden="true" />
-              {/if}
-            </button>
-            <button
-              class="lib-menu-remove"
-              title="ライブラリを一覧から外す"
-              aria-label={`${lib.name}を一覧から外す`}
-              onclick={() => {
-                libPickerOpen = false;
-                onRemoveLibrary(lib);
-              }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   <div class="sidebar-scroll">
     {#if activeLib?.missing}
@@ -238,6 +194,48 @@
 
   <div class="sidebar-foot">
     {@render footer?.()}
+    <div class="lib-picker" bind:this={libPickerEl}>
+      <button
+        class="lib-trigger"
+        aria-expanded={libPickerOpen}
+        aria-controls="library-picker-list"
+        onclick={() => (libPickerOpen = !libPickerOpen)}
+      >
+        <LibraryBig size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span class="lib-trigger-name">{activeLib?.name ?? 'ライブラリ'}</span>
+        <ChevronDown size={15} strokeWidth={2.1} aria-hidden="true" />
+      </button>
+      {#if libPickerOpen}
+        <div class="lib-menu" id="library-picker-list">
+          {#each libraries as lib (lib.id)}
+            <div class="lib-menu-row">
+              <button
+                class="lib-menu-item"
+                aria-current={lib.id === activeLibraryId ? 'true' : undefined}
+                onclick={() => pickLibrary(lib.id)}
+              >
+                <span class="lib-menu-name">{lib.name}</span>
+                {#if lib.missing}<span class="lib-menu-missing">フォルダが見つかりません</span>{/if}
+                {#if lib.id === activeLibraryId}
+                  <Check size={15} strokeWidth={2.4} aria-hidden="true" />
+                {/if}
+              </button>
+              <button
+                class="lib-menu-remove"
+                title="ライブラリを一覧から外す"
+                aria-label={`${lib.name}を一覧から外す`}
+                onclick={() => {
+                  libPickerOpen = false;
+                  onRemoveLibrary(lib);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
     <button
       class="add-library"
       onclick={() => {
@@ -284,23 +282,10 @@
     user-select: none;
   }
 
-  .brand {
+  .sidebar-top {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 20px 18px 10px;
-  }
-
-  .brand-mark {
-    display: grid;
-    place-items: center;
-    color: var(--accent);
-  }
-
-  .brand-name {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    justify-content: flex-end;
+    padding: 10px 10px 0;
   }
 
   .nav-close {
@@ -308,7 +293,6 @@
     place-items: center;
     width: 30px;
     height: 30px;
-    margin-left: auto;
     border-radius: 50%;
     color: var(--text-tertiary);
     transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
@@ -325,7 +309,7 @@
 
   .lib-picker {
     position: relative;
-    margin: 0 10px 6px;
+    margin-bottom: 2px;
   }
 
   .lib-trigger {
@@ -333,19 +317,21 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: 34px;
-    padding: 0 9px 0 11px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--bg);
-    box-shadow: var(--shadow-sm);
+    height: 32px;
+    padding: 0 8px 0 10px;
+    border-radius: 8px;
+    color: var(--text);
     font-size: 13.5px;
     font-weight: 600;
-    transition: border-color 0.12s ease, background 0.12s ease;
+    transition: background 0.12s ease, transform 0.1s ease;
   }
 
   .lib-trigger:hover {
-    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+
+  .lib-trigger:active {
+    transform: scale(0.985);
   }
 
   .lib-trigger-name {
@@ -364,7 +350,7 @@
 
   .lib-menu {
     position: absolute;
-    top: calc(100% + 4px);
+    bottom: calc(100% + 6px);
     left: 0;
     right: 0;
     z-index: 40;
@@ -373,9 +359,21 @@
     padding: 5px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background: var(--bg);
+    background: var(--bg-sidebar);
     box-shadow: var(--shadow-md);
-    animation: menu-in 0.16s var(--ease-out);
+    transform-origin: bottom center;
+    animation: lib-menu-in 0.16s var(--ease-out);
+  }
+
+  @keyframes lib-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
   }
 
   .lib-menu-row {
@@ -449,7 +447,7 @@
     overflow-y: auto;
     scroll-behavior: smooth;
     overscroll-behavior: contain;
-    padding: 2px 10px 16px;
+    padding: 12px 10px 16px;
   }
 
   .lib-warning {
