@@ -172,10 +172,15 @@ func (s *AppService) SetSystemBars(dark bool) {
 }
 
 // AddLibraryFromDialog shows the folder picker and adds the chosen folder as
-// a library. It returns nil when the user cancels.
+// a library. It returns nil when the user cancels. Android has no folder
+// picker in the Wails dialog API; the frontend opens the system picker there
+// and passes the chosen path to AddLibrary.
 func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {
 	if s.app == nil {
 		return nil, errors.New("アプリがまだ起動していません")
+	}
+	if runtime.GOOS == "android" {
+		return nil, errors.New("Androidでは端末のフォルダ選択から追加します")
 	}
 	folder, err := s.app.Dialog.OpenFile().
 		SetTitle("ライブラリのフォルダを選択").
@@ -189,6 +194,12 @@ func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {
 	if folder == "" {
 		return nil, nil
 	}
+	return s.core.AddLibrary(folder)
+}
+
+// AddLibrary registers an existing folder as a library. On Android the
+// frontend calls this with the path that the system folder picker returned.
+func (s *AppService) AddLibrary(folder string) (*core.LibraryInfo, error) {
 	return s.core.AddLibrary(folder)
 }
 

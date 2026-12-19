@@ -7,9 +7,10 @@
     onClose: () => void;
     onOpenExisting: () => Promise<void>;
     onCreate: (name: string) => Promise<void>;
+    android?: boolean;
   }
 
-  let { defaultParent, onClose, onOpenExisting, onCreate }: Props = $props();
+  let { defaultParent, onClose, onOpenExisting, onCreate, android = false }: Props = $props();
 
   let name = $state('デフォルトライブラリ');
   let busy = $state(false);
@@ -70,7 +71,9 @@
 
     <section class="block">
       <h3>既存のフォルダから</h3>
-      <p class="desc">Prismaのライブラリが入ったフォルダ、または新しくライブラリにするフォルダを選びます。</p>
+      <p class="desc">
+        Prismaのライブラリが入ったフォルダ、または新しくライブラリにするフォルダを選びます。{#if android}最初に「すべてのファイルへのアクセス」を許可します。{/if}
+      </p>
       <button class="outline" onclick={openExisting} disabled={busy}>
         <FolderOpen size={16} /> フォルダを開く…
       </button>

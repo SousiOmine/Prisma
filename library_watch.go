@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/SousiOmine/Prisma/internal/watch"
@@ -14,6 +15,12 @@ const libraryChangedEvent = "prisma:library-changed"
 // libraryWatchDelay is the quiet period before a burst of file system events
 // triggers one rescan. Sync tools write many files at once.
 const libraryWatchDelay = 600 * time.Millisecond
+
+// androidPollInterval is how often the active library is rescanned on
+// Android. Shared storage is mounted through FUSE, which does not deliver
+// inotify events for writes made by other apps, so a timer stands in for the
+// file watcher there.
+const androidPollInterval = 3 * time.Second
 
 // LibraryChange is the payload of "prisma:library-changed".
 type LibraryChange struct {
@@ -28,6 +35,7 @@ type libraryWatcher struct {
 	libID string
 	root  string
 	w     *watch.Watcher
+	poll  chan struct{}
 }
 
 // ensureLibraryWatch makes the file watcher follow libraryID. The watcher is
@@ -43,6 +51,12 @@ func (s *AppService) ensureLibraryWatch(libraryID string) {
 		return
 	}
 	s.stopWatchLocked()
+	if runtime.GOOS == "android" {
+		stop := make(chan struct{})
+		s.watch = &libraryWatcher{libID: libraryID, root: info.Path, poll: stop}
+		go s.pollLibraryWatch(libraryID, stop)
+		return
+	}
 	w, err := watch.New(info.Path, libraryWatchDelay, func() {
 		s.onLibraryFilesChanged(libraryID)
 	})
@@ -53,9 +67,28 @@ func (s *AppService) ensureLibraryWatch(libraryID string) {
 	s.watch = &libraryWatcher{libID: libraryID, root: info.Path, w: w}
 }
 
+// pollLibraryWatch rescans libraryID at a fixed interval until stop is closed.
+func (s *AppService) pollLibraryWatch(libraryID string, stop <-chan struct{}) {
+	t := time.NewTicker(androidPollInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.onLibraryFilesChanged(libraryID)
+		}
+	}
+}
+
 func (s *AppService) stopWatchLocked() {
 	if s.watch != nil {
-		s.watch.w.Close()
+		if s.watch.w != nil {
+			s.watch.w.Close()
+		}
+		if s.watch.poll != nil {
+			close(s.watch.poll)
+		}
 		s.watch = nil
 	}
 }

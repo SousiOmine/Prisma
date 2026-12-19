@@ -6,9 +6,10 @@
     defaultParent: string;
     onCreate: (name: string) => Promise<void>;
     onOpenExisting: () => Promise<void>;
+    android?: boolean;
   }
 
-  let { defaultParent, onCreate, onOpenExisting }: Props = $props();
+  let { defaultParent, onCreate, onOpenExisting, android = false }: Props = $props();
 
   let name = $state('デフォルトライブラリ');
   let busy = $state(false);
@@ -65,6 +66,10 @@
     <div class="divider"><span>または</span></div>
 
     <button class="secondary" onclick={openExisting} disabled={busy}>既存のフォルダを開く</button>
+
+    {#if android}
+      <p class="android-note">フォルダを選ぶため、最初に「すべてのファイルへのアクセス」を許可します。</p>
+    {/if}
 
     {#if error}
       <p class="error" role="alert">{error}</p>
@@ -203,6 +208,12 @@
 
   .secondary:hover:not(:disabled) {
     background: var(--bg-plain);
+  }
+
+  .android-note {
+    margin: 10px 0 0;
+    font-size: 11.5px;
+    color: var(--text-tertiary);
   }
 
   .error {

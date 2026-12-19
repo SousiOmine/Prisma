@@ -714,8 +714,53 @@
     await activateLibrary(lib.id);
   }
 
+  // Android は Wails のフォルダ選択ダイアログを使えないため、端末のフォルダ選択
+  // 画面を開き、選ばれたフォルダのパスを "prisma:library-folder" イベントで受け取る。
+  function pickAndroidFolder(): Promise<string | null> {
+    return new Promise((resolve, reject) => {
+      const wails = (window as unknown as { wails?: { pickLibraryFolder?: () => void } }).wails;
+      if (!wails || typeof wails.pickLibraryFolder !== 'function') {
+        reject(new Error('この端末ではフォルダを選べません'));
+        return;
+      }
+      let done = false;
+      let off: (() => void) | undefined;
+      off = Events.On('prisma:library-folder', (event) => {
+        if (done) return;
+        done = true;
+        off?.();
+        const data = event.data as { path?: unknown; cancelled?: unknown; error?: unknown } | null;
+        if (data && typeof data.path === 'string' && data.path) {
+          resolve(data.path);
+        } else if (data && data.cancelled) {
+          resolve(null);
+        } else {
+          const message = data && typeof data.error === 'string' ? data.error : '';
+          reject(new Error(message || 'フォルダを選べませんでした'));
+        }
+      });
+      try {
+        wails.pickLibraryFolder();
+      } catch (err) {
+        done = true;
+        off?.();
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  async function openExistingLibrary(): Promise<LibraryInfo | null> {
+    if (!platform) await loadPlatform();
+    if (platform === 'android') {
+      const folder = await pickAndroidFolder();
+      if (!folder) return null;
+      return await AppService.AddLibrary(folder);
+    }
+    return await AppService.AddLibraryFromDialog();
+  }
+
   async function dialogOpenExisting() {
-    const lib = await AppService.AddLibraryFromDialog();
+    const lib = await openExistingLibrary();
     if (!lib) return;
     await finishAddLibrary(lib);
   }
@@ -734,7 +779,7 @@
   }
 
   async function welcomeOpenExisting() {
-    const lib = await AppService.AddLibraryFromDialog();
+    const lib = await openExistingLibrary();
     if (!lib) return;
     appState = await AppService.GetState();
     await activateLibrary(lib.id);
@@ -825,6 +870,7 @@
     defaultParent={appState?.defaultLibraryParent ?? ''}
     onCreate={welcomeCreate}
     onOpenExisting={welcomeOpenExisting}
+    android={platform === 'android'}
   />
 {:else}
   <div class="app-shell" class:narrow data-pane={mobilePane}>
@@ -911,6 +957,7 @@
       onClose={() => (showLibraryDialog = false)}
       onOpenExisting={dialogOpenExisting}
       onCreate={dialogCreate}
+      android={platform === 'android'}
     />
   {/if}
 

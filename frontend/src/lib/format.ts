@@ -2,11 +2,14 @@
 
 /** Turns a Go error or a JS Error into a single line for the UI. */
 export function errorMessage(e: unknown): string {
-  if (typeof e === 'string') return e.replace(/^Error:\s*/, '');
-  if (e && typeof e === 'object' && 'message' in e) {
-    return String((e as { message: unknown }).message).replace(/^Error:\s*/, '');
-  }
-  return String(e);
+  let message: string;
+  if (typeof e === 'string') message = e;
+  else if (e && typeof e === 'object' && 'message' in e) message = String((e as { message: unknown }).message);
+  else message = String(e);
+  return message
+    .replace(/^Error:\s*/, '')
+    .replace(/^Binding call failed:\s*/, '')
+    .replace(/^Bound method returned an error:\s*/, '');
 }
 
 function toDate(iso: string): Date | null {

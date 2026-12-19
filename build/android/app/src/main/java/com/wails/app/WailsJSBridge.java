@@ -1,5 +1,6 @@
 package com.wails.app;
 
+import android.app.Activity;
 import android.util.Log;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,10 +23,12 @@ public class WailsJSBridge {
 
     private final WailsBridge bridge;
     private final WebView webView;
+    private final Activity activity;
 
-    public WailsJSBridge(WailsBridge bridge, WebView webView) {
+    public WailsJSBridge(WailsBridge bridge, WebView webView, Activity activity) {
         this.bridge = bridge;
         this.webView = webView;
+        this.activity = activity;
     }
 
     /**
@@ -102,6 +105,19 @@ public class WailsJSBridge {
     @JavascriptInterface
     public String platform() {
         return "android";
+    }
+
+    /**
+     * Open the system folder picker to add an existing folder as a library.
+     * The chosen folder's path (or a cancellation/error) arrives later as the
+     * "prisma:library-folder" event.
+     * Called from JavaScript: wails.pickLibraryFolder()
+     */
+    @JavascriptInterface
+    public void pickLibraryFolder() {
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).pickLibraryFolder();
+        }
     }
 
     /**

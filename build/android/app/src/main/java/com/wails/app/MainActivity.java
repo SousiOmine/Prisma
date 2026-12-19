@@ -14,12 +14,17 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.PowerManager;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
@@ -59,6 +64,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String WAILS_SCHEME = "https";
     private static final String WAILS_HOST = "wails.localhost";
     private static final int FILE_PICKER_REQUEST = 7001;
+    private static final int LIBRARY_FOLDER_REQUEST = 7005;
+    private static final int ALL_FILES_ACCESS_REQUEST = 7006;
+    private static final int STORAGE_PERMISSION_REQUEST = 7007;
 
     private WebView webView;
     private Uri devServer;
@@ -71,6 +79,10 @@ public class MainActivity extends AppCompatActivity {
 
     // The Go-side dialog ID of the in-flight file picker (-1 when idle)
     private int pendingFilePickerCallbackID = -1;
+
+    // True while the folder picker for an existing library (or the permission
+    // screen that precedes it) is open.
+    private boolean libraryFolderPickInFlight = false;
     private static final int PHOTO_CAPTURE_REQUEST = 7002;
     private static final int VIDEO_CAPTURE_REQUEST = 7003;
     private static final int CAMERA_PERMISSION_REQUEST = 7010;
@@ -288,7 +300,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         // Add JavaScript interface for Go communication
-        webView.addJavascriptInterface(new WailsJSBridge(bridge, webView), "wails");
+        webView.addJavascriptInterface(new WailsJSBridge(bridge, webView, this), "wails");
 
         // A WebChromeClient is required for HTML <input type="file"> elements to
         // work; without onShowFileChooser the WebView silently ignores clicks on
@@ -376,6 +388,17 @@ public class MainActivity extends AppCompatActivity {
                 launchCameraCapture(pendingCaptureIsVideo);
             } else {
                 bridge.emitEvent("common:capture", "{\"error\":\"camera permission denied\"}");
+            }
+            return;
+        }
+        if (requestCode == STORAGE_PERMISSION_REQUEST) {
+            if (libraryFolderPickInFlight) {
+                if (hasLibraryFolderAccess()) {
+                    launchLibraryFolderPicker();
+                } else {
+                    libraryFolderPickInFlight = false;
+                    emitLibraryFolderError("フォルダを開くにはストレージへのアクセスを許可してください");
+                }
             }
             return;
         }
@@ -575,9 +598,200 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+
+    // ---- Existing library folder picker ---------------------------------
+    // The Wails dialog API cannot pick a directory on Android: the Storage
+    // Access Framework returns document-tree URIs, not filesystem paths.
+    // Prisma keeps a library as a plain folder, so the user picks the folder
+    // in the system picker, the tree URI is converted back to its filesystem
+    // path, and Go opens that path. Reading and writing the picked path needs
+    // all-files access on Android 11+ (storage permission on older versions).
+
+    /**
+     * Starts the picker flow for an existing library folder. Called from JS
+     * through WailsJSBridge on a background thread, so the work is posted to
+     * the UI thread. The result goes to JS as the "prisma:library-folder"
+     * event: {"path": "..."}, {"cancelled": true} or {"error": "..."}.
+     */
+    public void pickLibraryFolder() {
+        runOnUiThread(() -> {
+            if (libraryFolderPickInFlight) {
+                return;
+            }
+            libraryFolderPickInFlight = true;
+            if (hasLibraryFolderAccess()) {
+                launchLibraryFolderPicker();
+            } else {
+                requestLibraryFolderAccess();
+            }
+        });
+    }
+
+    private boolean hasLibraryFolderAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestLibraryFolderAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivityForResult(
+                        new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())),
+                        ALL_FILES_ACCESS_REQUEST);
+            } catch (Exception e) {
+                try {
+                    startActivityForResult(
+                            new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                            ALL_FILES_ACCESS_REQUEST);
+                } catch (Exception e2) {
+                    Log.e(TAG, "Cannot open the all-files access screen", e2);
+                    libraryFolderPickInFlight = false;
+                    emitLibraryFolderError("「すべてのファイルへのアクセス」の設定画面を開けませんでした");
+                }
+            }
+            return;
+        }
+        requestPermissions(new String[]{
+                android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        }, STORAGE_PERMISSION_REQUEST);
+    }
+
+    private void handleAllFilesAccessResult() {
+        if (!libraryFolderPickInFlight) {
+            return;
+        }
+        if (hasLibraryFolderAccess()) {
+            launchLibraryFolderPicker();
+        } else {
+            libraryFolderPickInFlight = false;
+            emitLibraryFolderError("フォルダを開くには「すべてのファイルへのアクセス」を許可してください");
+        }
+    }
+
+    private void launchLibraryFolderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        try {
+            startActivityForResult(intent, LIBRARY_FOLDER_REQUEST);
+        } catch (Exception e) {
+            Log.e(TAG, "Cannot open the folder picker", e);
+            libraryFolderPickInFlight = false;
+            emitLibraryFolderError("フォルダ選択画面を開けませんでした");
+        }
+    }
+
+    private void handleLibraryFolderResult(int resultCode, @Nullable Intent data) {
+        if (!libraryFolderPickInFlight) {
+            return;
+        }
+        libraryFolderPickInFlight = false;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            emitLibraryFolderEvent("{\"cancelled\":true}");
+            return;
+        }
+        String path = libraryFolderPath(data.getData());
+        if (path == null) {
+            emitLibraryFolderError("このフォルダの場所を特定できませんでした。端末のストレージ内のフォルダを選んでください");
+            return;
+        }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("path", path);
+            emitLibraryFolderEvent(o.toString());
+        } catch (Exception e) {
+            Log.e(TAG, "library folder event", e);
+        }
+    }
+
+    private void emitLibraryFolderEvent(String json) {
+        if (bridge != null) bridge.emitEvent("prisma:library-folder", json);
+    }
+
+    private void emitLibraryFolderError(String message) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("error", message);
+            emitLibraryFolderEvent(o.toString());
+        } catch (Exception e) {
+            Log.e(TAG, "emitLibraryFolderError", e);
+        }
+    }
+
+    /**
+     * Maps a folder picked in the system picker to its filesystem path. Only
+     * the external-storage provider has one; cloud, Downloads and other
+     * document providers return null.
+     */
+    @Nullable
+    private String libraryFolderPath(Uri tree) {
+        if (!"com.android.externalstorage.documents".equals(tree.getAuthority())) {
+            return null;
+        }
+        final String docId;
+        try {
+            docId = DocumentsContract.getTreeDocumentId(tree);
+        } catch (Exception e) {
+            return null;
+        }
+        if (docId == null || docId.isEmpty()) {
+            return null;
+        }
+        if (docId.startsWith("raw:")) {
+            File raw = new File(docId.substring(4));
+            return raw.isDirectory() ? raw.getAbsolutePath() : null;
+        }
+        int colon = docId.indexOf(':');
+        if (colon <= 0 || colon == docId.length() - 1) {
+            // The root of a storage volume is not a library folder.
+            return null;
+        }
+        String volume = docId.substring(0, colon);
+        String rel = docId.substring(colon + 1);
+        File base = null;
+        if ("primary".equalsIgnoreCase(volume)) {
+            base = Environment.getExternalStorageDirectory();
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+                if (sm != null) {
+                    for (StorageVolume v : sm.getStorageVolumes()) {
+                        if (volume.equalsIgnoreCase(v.getUuid()) && v.getDirectory() != null) {
+                            base = v.getDirectory();
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (base == null) {
+            File candidate = new File("/storage", volume);
+            if (candidate.isDirectory()) {
+                base = candidate;
+            }
+        }
+        if (base == null) {
+            return null;
+        }
+        File folder = new File(base, rel);
+        return folder.isDirectory() ? folder.getAbsolutePath() : null;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == LIBRARY_FOLDER_REQUEST) {
+            handleLibraryFolderResult(resultCode, data);
+            return;
+        }
+        if (requestCode == ALL_FILES_ACCESS_REQUEST) {
+            handleAllFilesAccessResult();
+            return;
+        }
         if (requestCode == PHOTO_CAPTURE_REQUEST || requestCode == VIDEO_CAPTURE_REQUEST) {
             handleCaptureResult(resultCode, data);
             return;

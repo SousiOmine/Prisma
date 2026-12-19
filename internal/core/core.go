@@ -451,10 +451,10 @@ func (c *Core) refreshLocked(op *openedLibrary) (RefreshResult, error) {
 		rows = append(rows, row)
 		byRel[d.RelPath] = row
 	}
-	if err := op.store.ReplaceNotebooks(rows); err != nil {
-		return res, err
-	}
 	if !sameNotebooks(oldNotebooks, rows) {
+		if err := op.store.ReplaceNotebooks(rows); err != nil {
+			return res, err
+		}
 		res.NotebooksChanged = true
 	}
 
