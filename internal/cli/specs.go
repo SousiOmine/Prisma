@@ -9,6 +9,16 @@ func commandSpecs() []cmdSpec {
 			run:     (*app).runStatus,
 		},
 		{
+			noun: "update", usage: "prisma update [--check]",
+			summary: "CLI の新しいバージョンを確認し、見つかれば更新する",
+			bools:   []string{"check"},
+			flagHelp: []string{
+				"--check  確認だけして、更新はしない",
+			},
+			skipUpdateCheck: true,
+			run:             (*app).runUpdate,
+		},
+		{
 			noun: "library", verb: "list", usage: "prisma library list",
 			summary: "登録済みライブラリを一覧する",
 			run:     (*app).runLibraryList,

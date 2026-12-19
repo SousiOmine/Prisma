@@ -28,6 +28,9 @@ type app struct {
 	errOut  io.Writer
 	version string
 	json    bool
+	// notice is set when a newer CLI release is known. JSON replies carry
+	// it as "update"; text replies print it to stderr after the result.
+	notice *updateNotice
 }
 
 type input struct {
@@ -55,7 +58,9 @@ type cmdSpec struct {
 	values   []string
 	bools    []string
 	flagHelp []string
-	run      func(a *app, in *input) error
+	// skipUpdateCheck is set on "update" itself, which does its own check.
+	skipUpdateCheck bool
+	run             func(a *app, in *input) error
 }
 
 type cliError struct {
@@ -92,13 +97,15 @@ func (c candidate) line() string {
 }
 
 type successEnvelope struct {
-	OK   bool `json:"ok"`
-	Data any  `json:"data"`
+	OK     bool          `json:"ok"`
+	Data   any           `json:"data"`
+	Update *updateNotice `json:"update,omitempty"`
 }
 
 type errorEnvelope struct {
-	OK    bool      `json:"ok"`
-	Error errorBody `json:"error"`
+	OK     bool          `json:"ok"`
+	Error  errorBody     `json:"error"`
+	Update *updateNotice `json:"update,omitempty"`
 }
 
 type errorBody struct {
@@ -145,7 +152,7 @@ func opError(err error) error {
 
 func (a *app) emit(data any, text func(w io.Writer) error) error {
 	if a.json {
-		if err := writeJSON(a.out, successEnvelope{OK: true, Data: data}); err != nil {
+		if err := writeJSON(a.out, successEnvelope{OK: true, Data: data, Update: a.notice}); err != nil {
 			return &cliError{Code: "io_error", Message: err.Error(), Exit: 3}
 		}
 		return nil
@@ -179,6 +186,7 @@ func (a *app) report(err error) int {
 				Code: ce.Code, Message: ce.Message,
 				Candidates: ce.Candidates, Issues: ce.Issues,
 			},
+			Update: a.notice,
 		})
 		return ce.Exit
 	}
@@ -230,9 +238,15 @@ func (a *app) run(args []string) int {
 	}
 	defer c.Close()
 	a.c = c
-	if rerr := spec.run(a, in); rerr != nil {
-		return a.report(rerr)
+	if !spec.skipUpdateCheck {
+		a.prepareUpdateNotice()
 	}
+	if rerr := spec.run(a, in); rerr != nil {
+		code := a.report(rerr)
+		a.printUpdateNotice()
+		return code
+	}
+	a.printUpdateNotice()
 	return 0
 }
 

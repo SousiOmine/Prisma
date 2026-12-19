@@ -53,6 +53,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - 対象は ID のほか、一意な名前・タイトル・パスと 8 文字以上の ID 接頭辞。複数一致したら推測せず候補を返す。読み取りの前に対象ライブラリを再スキャンする。
 - `internal/htmlmd` が HTML から Markdown への変換、`internal/memocheck` がメモファイルの検査。`memo check` の許容タグは Tiptap のスキーマに合わせ、エディタの拡張を変えたら更新する。
 - ビルドは `go build -o bin/prisma-cli ./cmd/prisma`。リリース資産の実行ファイル名は `prisma` または `prisma.exe`。テストは `go test ./internal/cli/...` ほか `go test ./internal/...` に含まれる。
+- `prisma update` は CLI 自身を更新する。リリースの `prisma_cli_<os>_<arch>.tar.gz` か `.zip` をダウンロードし、`SHA256SUMS` の SHA-256 と照合してから実行中の実行ファイルを置き換える。`--check` は確認だけ。確認結果は DataDir の `update-check.json` に 6 時間キャッシュし、新しいバージョンがあれば他のコマンドの標準エラー出力と `--json` の `update` フィールドで知らせる。semver でない開発ビルドでは確認も更新もしない。
 
 ## 構成と約束
 
