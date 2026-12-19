@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check install script syntax
+        run: sh -n install.sh
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -86,6 +89,29 @@ jobs:
           tar -czf prisma_cli_darwin_arm64.tar.gz -C dist/darwin-arm64 prisma
           tar -czf prisma_cli_darwin_amd64.tar.gz -C dist/darwin-amd64 prisma
           python3 -c 'import zipfile; z = zipfile.ZipFile("prisma_cli_windows_amd64.zip", "w", zipfile.ZIP_DEFLATED); z.write("dist/windows-amd64/prisma.exe", "prisma.exe"); z.close()'
+
+      - name: Test install script
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          server_pid=""
+          trap 'if [ -n "$server_pid" ]; then kill "$server_pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
+          tag="v$VERSION"
+          mkdir -p "$tmp/releases/$tag" "$tmp/api/repos/SousiOmine/Prisma/releases" "$tmp/bin"
+          cp prisma_cli_linux_amd64.tar.gz "$tmp/releases/$tag/"
+          (cd "$tmp/releases/$tag" && sha256sum prisma_cli_linux_amd64.tar.gz > SHA256SUMS)
+          printf '{"tag_name":"%s"}' "$tag" > "$tmp/api/repos/SousiOmine/Prisma/releases/latest"
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory "$tmp" >/dev/null 2>&1 &
+          server_pid=$!
+          sleep 1
+          PRISMA_INSTALL_API_BASE=http://127.0.0.1:18765/api \
+          PRISMA_INSTALL_DOWNLOAD_BASE=http://127.0.0.1:18765/releases \
+            sh install.sh --dir "$tmp/bin"
+          installed="$("$tmp/bin/prisma" --version)"
+          echo "installed: $installed"
+          [ "$installed" = "$VERSION" ]
 
       - uses: actions/upload-artifact@v4
         with:
@@ -337,10 +363,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Add install script
+        run: cp install.sh dist/install.sh
 
       - name: Write SHA256SUMS
         working-directory: dist

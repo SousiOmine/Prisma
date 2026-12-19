@@ -54,6 +54,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - `internal/htmlmd` が HTML から Markdown への変換、`internal/memocheck` がメモファイルの検査。`memo check` の許容タグは Tiptap のスキーマに合わせ、エディタの拡張を変えたら更新する。
 - ビルドは `go build -o bin/prisma-cli ./cmd/prisma`。リリース資産の実行ファイル名は `prisma` または `prisma.exe`。テストは `go test ./internal/cli/...` ほか `go test ./internal/...` に含まれる。
 - `prisma update` は CLI 自身を更新する。リリースの `prisma_cli_<os>_<arch>.tar.gz` か `.zip` をダウンロードし、`SHA256SUMS` の SHA-256 と照合してから実行中の実行ファイルを置き換える。`--check` は確認だけ。確認結果は DataDir の `update-check.json` に 6 時間キャッシュし、新しいバージョンがあれば他のコマンドの標準エラー出力と `--json` の `update` フィールドで知らせる。semver でない開発ビルドでは確認も更新もしない。
+- `install.sh` は CLI のインストーラー。`curl -fsSL https://github.com/SousiOmine/Prisma/releases/latest/download/install.sh | sh` で最新リリースの `prisma_cli_<os>_<arch>.tar.gz` を `SHA256SUMS` と照合して `~/.local/bin` に置く。`--version X.Y.Z`、`--dir DIR`、環境変数 `PRISMA_INSTALL_DIR` を取る。リリース資産に含める。
 
 ## 構成と約束
 
@@ -63,6 +64,6 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
 - CLI を変えたら `go test ./internal/cli/... ./internal/htmlmd/... ./internal/memocheck/...` と `go build ./cmd/prisma` も通す。
 - Android は `wails3 task android:build` でデバッグビルド、`wails3 task android:package:fat` で arm64 と x86_64 の release APK を `bin/prisma.apk` に作る。ANDROID_HOME、NDK、JDK 17 以上が要る。Android では端末設定・索引・ライブラリをアプリ専用領域に置き、自動更新は行わない。戻る操作は `OnBackPressedDispatcher` に登録したコールバックで受け、`window.__prismaAndroidBack()` が `handled` を返す間は消費する。Android 16 では `onBackPressed()` が呼ばれないため、オーバーライドで実装しない。
-- 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
+- 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。`PRISMA_INSTALL_API_BASE` と `PRISMA_INSTALL_DOWNLOAD_BASE` は `install.sh` の取得先を差し替える検証用。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。
 - コミットは Conventional Commits 風の接頭辞と日本語の要約。このファイルを大きくしない。詳細はコードを読む。
 - やらないこと: ブロック編集、Markdown 記法の露出、Word 並みのレイアウト、独自の暗号化とロック、組み込みのクラウド同期、同期する SQLite 索引、専用検索エンジンと ORM、初期版での過去版保存。
