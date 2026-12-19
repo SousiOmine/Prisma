@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,89 @@ func TestRenameNotebook(t *testing.T) {
 	}
 	if _, ok := lib.ReadNotebookMeta(newRel); !ok {
 		t.Fatal("sidecar lost after rename")
+	}
+}
+
+func TestRenameWithRetry(t *testing.T) {
+	busy := errors.New("busy")
+	calls := 0
+	var sleeps []time.Duration
+	rename := func(src, dst string) error {
+		calls++
+		if calls < 3 {
+			return busy
+		}
+		return nil
+	}
+	sleep := func(d time.Duration) { sleeps = append(sleeps, d) }
+	if err := renameWithRetry(rename, sleep, "tmp", "dst"); err != nil {
+		t.Fatalf("renameWithRetry = %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("rename called %d times, want 3", calls)
+	}
+	if len(sleeps) != 2 || sleeps[0] != 25*time.Millisecond || sleeps[1] != 50*time.Millisecond {
+		t.Fatalf("sleeps = %v", sleeps)
+	}
+
+	calls = 0
+	sleeps = nil
+	always := func(src, dst string) error { calls++; return busy }
+	if err := renameWithRetry(always, sleep, "tmp", "dst"); !errors.Is(err, busy) {
+		t.Fatalf("renameWithRetry = %v, want busy", err)
+	}
+	if calls != 6 {
+		t.Fatalf("rename called %d times, want 6", calls)
+	}
+	if len(sleeps) != 5 {
+		t.Fatalf("sleeps = %d, want 5", len(sleeps))
+	}
+}
+
+func TestReplaceFileFallsBackToInPlaceWrite(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "memo.html")
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, ".prisma-tmp-test")
+	if err := os.WriteFile(tmp, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Write new content to tmp the way writeFileAtomic does.
+	if err := os.WriteFile(tmp, []byte("<html>new content</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	busy := errors.New("Access is denied")
+	always := func(src, dst string) error { return busy }
+	sleep := func(time.Duration) {}
+	if err := replaceFile(tmp, dst, []byte("<html>new content</html>"), always, sleep); err != nil {
+		t.Fatalf("replaceFile = %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "<html>new content</html>" {
+		t.Fatalf("dst = %q", got)
+	}
+}
+
+func TestReplaceFileKeepsErrorWhenDstMissing(t *testing.T) {
+	dir := t.TempDir()
+	tmp := filepath.Join(dir, ".prisma-tmp-test")
+	if err := os.WriteFile(tmp, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	busy := errors.New("Access is denied")
+	always := func(src, dst string) error { return busy }
+	sleep := func(time.Duration) {}
+	err := replaceFile(tmp, filepath.Join(dir, "missing.html"), []byte("x"), always, sleep)
+	if !errors.Is(err, busy) {
+		t.Fatalf("replaceFile = %v, want busy", err)
+	}
+	if _, serr := os.Stat(filepath.Join(dir, "missing.html")); !os.IsNotExist(serr) {
+		t.Fatal("missing dst was created by the fallback")
 	}
 }
 

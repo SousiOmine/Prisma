@@ -74,7 +74,7 @@ func Open(root string) (*Library, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(MetaPath(abs))
+	data, err := readFileShared(MetaPath(abs))
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ type NotebookMeta struct {
 // the folder has no .notebook.json (an implicit notebook).
 func (l *Library) ReadNotebookMeta(relDir string) (NotebookMeta, bool) {
 	var m NotebookMeta
-	data, err := os.ReadFile(filepath.Join(l.Abs(relDir), NotebookMetaName))
+	data, err := readFileShared(filepath.Join(l.Abs(relDir), NotebookMetaName))
 	if err != nil {
 		return m, false
 	}
@@ -227,7 +227,7 @@ type FileStat struct {
 
 // ReadMemo reads and decodes one memo file.
 func (l *Library) ReadMemo(relPath string) (*memo.Document, error) {
-	data, err := os.ReadFile(l.Abs(relPath))
+	data, err := readFileShared(l.Abs(relPath))
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,7 @@ func writeFileAtomic(dst string, data []byte) (FileStat, error) {
 		return FileStat{}, err
 	}
 	_ = os.Chmod(tmp, 0o644)
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := replaceFile(tmp, dst, data, os.Rename, time.Sleep); err != nil {
 		os.Remove(tmp)
 		return FileStat{}, err
 	}
@@ -467,4 +467,54 @@ func writeFileAtomic(dst string, data []byte) (FileStat, error) {
 		return FileStat{}, err
 	}
 	return FileStat{Size: st.Size(), ModTime: st.ModTime().UnixNano()}, nil
+}
+
+// replaceFile makes dst hold the content that was written to tmp. The normal
+// path is a rename, which replaces dst atomically. On Windows, sync tools,
+// antivirus scanners and the search indexer briefly open a memo, and the
+// rename then fails with "Access is denied"; so the rename is retried and,
+// when it still fails, the content is written into the existing file in place.
+func replaceFile(tmp, dst string, data []byte, rename func(string, string) error, sleep func(time.Duration)) error {
+	err := renameWithRetry(rename, sleep, tmp, dst)
+	if err == nil {
+		return nil
+	}
+	if st, serr := os.Stat(dst); serr != nil || st.IsDir() {
+		return err
+	}
+	f, ferr := os.OpenFile(dst, os.O_WRONLY|os.O_TRUNC, 0)
+	if ferr != nil {
+		return err
+	}
+	if _, werr := f.Write(data); werr != nil {
+		f.Close()
+		return err
+	}
+	if serr := f.Sync(); serr != nil {
+		f.Close()
+		return err
+	}
+	if cerr := f.Close(); cerr != nil {
+		return err
+	}
+	return nil
+}
+
+// renameWithRetry calls rename up to six times with doubling delays (25 ms to
+// 400 ms), for a total wait of under a second.
+func renameWithRetry(rename func(string, string) error, sleep func(time.Duration), src, dst string) error {
+	const attempts = 6
+	delay := 25 * time.Millisecond
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = rename(src, dst); err == nil {
+			return nil
+		}
+		if i == attempts-1 {
+			break
+		}
+		sleep(delay)
+		delay *= 2
+	}
+	return err
 }

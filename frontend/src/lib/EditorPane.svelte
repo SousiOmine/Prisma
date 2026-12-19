@@ -86,6 +86,14 @@
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let loadToken = 0;
 
+  type FailedSave = { id: string; title: string; html: string };
+  // 保存に失敗した内容を覚えておき、間隔を伸ばしながら自動で再試行する。
+  const failedSaves = new Map<string, FailedSave>();
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryRound = 0;
+  let lastErrorToastAt = 0;
+  let destroyed = false;
+
   onMount(() => {
     editorEl.addEventListener('click', onEditorClick);
     const e = new Editor({
@@ -117,6 +125,9 @@
     return () => {
       clearTimeout(saveTimer);
       void flushSave();
+      destroyed = true;
+      clearTimeout(retryTimer);
+      failedSaves.clear();
       editorEl.removeEventListener('click', onEditorClick);
       e.destroy();
       editor = null;
@@ -156,6 +167,8 @@
   function markDirty() {
     dirty = true;
     saveState = 'saving';
+    // 新しい編集内容をすぐ保存するので、前の失敗分の再試行は不要になる。
+    forgetFailedSave(currentId);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       void flushSave();
@@ -173,16 +186,76 @@
     saveState = 'saving';
     try {
       const saved = await AppService.SaveMemo(libraryId, id, t, html);
-      if (saved && currentId === id) {
+      if (!saved) return;
+      forgetFailedSave(id);
+      if (currentId === id) {
         updatedAt = saved.updatedAt;
         if (!dirty) saveState = 'saved';
         onSaved(saved);
+      } else {
+        onSaved(saved);
       }
     } catch (err) {
-      dirty = true;
+      if (currentId === id) dirty = true;
       saveState = 'error';
+      rememberFailedSave({ id, title: t, html }, err);
+    }
+  }
+
+  function rememberFailedSave(p: FailedSave, err?: unknown) {
+    failedSaves.set(p.id, p);
+    // 失敗が続く間は、同じ通知を10秒おきに1回だけにする。
+    const now = Date.now();
+    if (err !== undefined && now - lastErrorToastAt > 10000) {
+      lastErrorToastAt = now;
       onError(errorMessage(err));
     }
+    if (destroyed) return;
+    scheduleRetry();
+  }
+
+  function forgetFailedSave(id: string) {
+    if (!failedSaves.delete(id)) return;
+    if (failedSaves.size === 0) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      retryRound = 0;
+    }
+  }
+
+  function scheduleRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => {
+      void retryFailedSaves();
+    }, Math.min(30000, 1000 * 2 ** retryRound));
+    retryRound++;
+  }
+
+  async function retryFailedSaves(): Promise<void> {
+    const entries = [...failedSaves.values()];
+    for (const p of entries) {
+      if (failedSaves.get(p.id) !== p) continue;
+      try {
+        const saved = await AppService.SaveMemo(libraryId, p.id, p.title, p.html);
+        // 再試行中に新しい編集が保存を始めていたら、古い内容では上書きしない。
+        if (failedSaves.get(p.id) !== p) continue;
+        failedSaves.delete(p.id);
+        if (!saved) continue;
+        if (currentId === p.id) {
+          updatedAt = saved.updatedAt;
+          if (!dirty && saveState === 'error') saveState = 'saved';
+        }
+        onSaved(saved);
+      } catch {
+        // まだ失敗した。通知は出し直さず、次の間隔でもう一度試す。
+      }
+    }
+    if (failedSaves.size === 0) {
+      retryRound = 0;
+      return;
+    }
+    if (destroyed) return;
+    scheduleRetry();
   }
 
   function refreshToolbar() {
