@@ -1367,6 +1367,7 @@
       canQuit={desktopPlatform}
       {update}
       updatesSupported={desktopPlatform}
+      android={platform === 'android'}
       updateBusy={updateRestarting}
       onChange={changeAppearance}
       onQuit={requestQuit}

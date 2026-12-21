@@ -15,6 +15,7 @@
     canQuit: boolean;
     update: UpdateStatus | null;
     updatesSupported: boolean;
+    android?: boolean;
     updateBusy: boolean;
     onChange: (next: AppearanceValue) => void;
     onQuit: () => void;
@@ -31,6 +32,7 @@
     canQuit,
     update,
     updatesSupported,
+    android = false,
     updateBusy,
     onChange,
     onQuit,
@@ -138,6 +140,61 @@
   function handleUpdateClick() {
     if (updateState === 'ready') onRestartUpdate();
     else onCheckUpdate();
+  }
+
+  type AndroidCheckState = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
+  let androidState = $state<AndroidCheckState>('idle');
+  let androidVersion = $state('');
+  let androidError = $state('');
+  let androidOpening = $state(false);
+
+  const androidMessage = $derived.by(() => {
+    switch (androidState) {
+      case 'checking':
+        return '最新のバージョンを確認しています…';
+      case 'up-to-date':
+        return '最新です。';
+      case 'available':
+        return androidVersion
+          ? `バージョン ${androidVersion} が公開されています。ダウンロードページを開いて新しいバージョンのアプリをインストールしてください。`
+          : '新しいバージョンが公開されています。ダウンロードページを開いて新しいバージョンのアプリをインストールしてください。';
+      case 'error':
+        return androidError || '更新を確認できませんでした。';
+      default:
+        return '';
+    }
+  });
+
+  async function checkAndroidUpdate() {
+    if (androidState === 'checking') return;
+    androidState = 'checking';
+    androidVersion = '';
+    androidError = '';
+    try {
+      const res = await AppService.CheckAndroidUpdate();
+      if (res?.available) {
+        androidVersion = res.version ?? '';
+        androidState = 'available';
+      } else {
+        androidState = 'up-to-date';
+      }
+    } catch (err) {
+      androidError = errorMessage(err);
+      androidState = 'error';
+    }
+  }
+
+  async function openDownloadPage() {
+    if (androidOpening) return;
+    androidOpening = true;
+    try {
+      await AppService.OpenDownloadPage();
+    } catch (err) {
+      androidError = errorMessage(err);
+      androidState = 'error';
+    } finally {
+      androidOpening = false;
+    }
   }
 
   onMount(() => {
@@ -416,6 +473,22 @@
                         {/if}
                       </button>
                     {/if}
+                  {:else if android}
+                    {#if androidState === 'checking'}
+                      <span class="update-working">確認中…</span>
+                    {:else if androidState === 'available'}
+                      <button
+                        class="update-button primary"
+                        disabled={androidOpening}
+                        onclick={() => void openDownloadPage()}
+                      >
+                        {androidOpening ? '開いています…' : 'ダウンロードページを開く'}
+                      </button>
+                    {:else}
+                      <button class="update-button" onclick={() => void checkAndroidUpdate()}>
+                        {androidState === 'error' ? '再試行' : 'アップデートを確認'}
+                      </button>
+                    {/if}
                   {/if}
                 </dd>
               </div>
@@ -453,6 +526,13 @@
                 <h4>更新内容</h4>
                 <p>{update.notes}</p>
               </section>
+            {/if}
+            {#if android && androidMessage}
+              <div class="update-status">
+                <p class="update-message" class:error={androidState === 'error'} role="status" aria-live="polite">
+                  {androidMessage}
+                </p>
+              </div>
             {/if}
             {#if canQuit}
               <div class="quit-row">
@@ -814,11 +894,17 @@
 
   .version-cell {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    justify-content: flex-start;
+    gap: 6px 10px;
     overflow: visible;
     white-space: normal;
+  }
+
+  .version-cell .update-button {
+    margin-left: auto;
+    max-width: 100%;
   }
 
   .version-number {
