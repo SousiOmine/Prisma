@@ -43,6 +43,8 @@
   --on-accent: #ffffff;
   --toast-bg: rgba(28, 28, 30, 0.92);
   --toast-text: #ffffff;
+  --toast-action-bg: rgba(255, 255, 255, 0.16);
+  --toast-action-bg-hover: rgba(255, 255, 255, 0.28);
 
   --sidebar-width: 244px;
   --list-width: 320px;
@@ -85,6 +87,8 @@
   --overlay: rgba(0, 0, 0, 0.55);
   --toast-bg: rgba(245, 245, 248, 0.95);
   --toast-text: #1d1d1f;
+  --toast-action-bg: rgba(29, 29, 31, 0.12);
+  --toast-action-bg-hover: rgba(29, 29, 31, 0.22);
 }
 
 *,

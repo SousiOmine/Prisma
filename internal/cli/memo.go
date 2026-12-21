@@ -353,7 +353,7 @@ func (a *app) runMemoTrash(in *input) error {
 	if err != nil {
 		return err
 	}
-	if err := a.c.TrashMemo(lib.ID, ref.ID); err != nil {
+	if _, err := a.c.TrashMemo(lib.ID, ref.ID); err != nil {
 		return opError(err)
 	}
 	view := memoTrashedView{ID: ref.ID, Trashed: true}

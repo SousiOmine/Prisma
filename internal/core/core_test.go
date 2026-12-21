@@ -130,7 +130,7 @@ func TestNotebookMemoFlow(t *testing.T) {
 		t.Fatalf("Search = %+v, %v", hits, err)
 	}
 
-	if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+	if _, err := c.TrashMemo(lib.ID, m.ID); err != nil {
 		t.Fatal(err)
 	}
 	all, _ = c.ListMemos(lib.ID, ListFilter{})

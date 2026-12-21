@@ -69,6 +69,8 @@
   } | null>(null);
   let confirmBusy = $state(false);
   let toast = $state('');
+  let toastAction = $state.raw<{ label: string; run: () => Promise<void> | void } | null>(null);
+  let toastBusy = $state(false);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   let update = $state<UpdateStatus | null>(null);
@@ -614,6 +616,7 @@
     if (libraryId !== activeLibraryId) {
       activeLibraryId = libraryId;
       localStorage.setItem('prisma.lastLibrary', libraryId);
+      clearToast();
       searchQuery = '';
       selectedMemoId = '';
       currentMemo = null;
@@ -817,19 +820,48 @@
 
   async function handleTrash(id: string) {
     memoSeq++;
+    const lib = activeLibraryId;
     try {
       await editorRef?.flush?.();
-      await AppService.TrashMemo(activeLibraryId, id);
+      const trashName = await AppService.TrashMemo(lib, id);
+      if (lib !== activeLibraryId) return;
       memos = memos.filter((m) => m.id !== id);
       memoLoading = false;
       if (selectedMemoId === id || currentMemo?.id === id) {
         selectedMemoId = '';
         currentMemo = null;
       }
-      showToast('メモをゴミ箱に移動しました');
+      if (trashName) {
+        showToast('メモをゴミ箱に移動しました', {
+          label: '元に戻す',
+          run: () => undoTrash(lib, trashName),
+        });
+      } else {
+        showToast('メモをゴミ箱に移動しました');
+      }
       void loadNotebooks();
     } catch (err) {
       showToast(errorMessage(err));
+    }
+  }
+
+  async function undoTrash(lib: string, name: string) {
+    try {
+      const d = await AppService.RestoreTrash(lib, name);
+      const msg = d?.title ? `「${d.title}」を元に戻しました` : 'メモを元に戻しました';
+      if (lib !== activeLibraryId) {
+        showToast(msg);
+        return;
+      }
+      if (selectedTrashName === name) closeMobileTrash();
+      showToast(msg);
+      await Promise.all([loadNotebooks(), loadCurrentView()]);
+    } catch (err) {
+      if (lib === activeLibraryId) {
+        showToast(errorMessage(err));
+        void loadNotebooks();
+        await loadCurrentView();
+      }
     }
   }
 
@@ -1046,12 +1078,63 @@
     }, 150);
   }
 
-  function showToast(msg: string) {
-    toast = msg;
+  let toastDeadline = 0;
+  let toastPaused = false;
+
+  function hideToast() {
+    toast = '';
+    toastAction = null;
+    toastBusy = false;
+    toastPaused = false;
+  }
+
+  function scheduleToastTimer(ms: number) {
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast = '';
-    }, 3600);
+    toastDeadline = Date.now() + ms;
+    toastTimer = setTimeout(hideToast, ms);
+  }
+
+  function pauseToastTimer() {
+    if (!toast || toastPaused || toastBusy) return;
+    toastPaused = true;
+    clearTimeout(toastTimer);
+    toastDeadline = Math.max(0, toastDeadline - Date.now());
+  }
+
+  function resumeToastTimer() {
+    if (!toast || !toastPaused || toastBusy) return;
+    toastPaused = false;
+    scheduleToastTimer(Math.max(1500, toastDeadline));
+  }
+
+  function clearToast() {
+    clearTimeout(toastTimer);
+    hideToast();
+  }
+
+  function showToast(msg: string, action?: { label: string; run: () => Promise<void> | void }) {
+    clearTimeout(toastTimer);
+    toast = msg;
+    toastAction = action ?? null;
+    toastBusy = false;
+    toastPaused = false;
+    scheduleToastTimer(action ? 6000 : 3600);
+  }
+
+  async function runToastAction() {
+    const action = toastAction;
+    if (!action || toastBusy) return;
+    toastBusy = true;
+    toastPaused = false;
+    clearTimeout(toastTimer);
+    try {
+      await action.run();
+    } finally {
+      if (toastAction === action) {
+        toastBusy = false;
+        scheduleToastTimer(3600);
+      }
+    }
   }
 
   async function loadPlatform() {
@@ -1297,7 +1380,28 @@
   {/if}
 
   {#if toast}
-    <div class="toast" role="status">{toast}</div>
+    <div
+      class="toast"
+      class:has-action={toastAction !== null}
+      role="group"
+      aria-label="通知"
+      onmouseenter={pauseToastTimer}
+      onmouseleave={resumeToastTimer}
+      onfocusin={pauseToastTimer}
+      onfocusout={resumeToastTimer}
+    >
+      <span role="status">{toast}</span>
+      {#if toastAction}
+        <button
+          class="toast-action"
+          aria-busy={toastBusy}
+          onclick={runToastAction}
+          disabled={toastBusy}
+        >
+          {toastBusy ? '処理中…' : toastAction.label}
+        </button>
+      {/if}
+    </div>
   {/if}
 {/if}
 
@@ -1416,14 +1520,47 @@
     left: 50%;
     bottom: calc(26px + var(--safe-bottom));
     z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     padding: 9px 16px;
     border-radius: 999px;
     background: var(--toast-bg);
     color: var(--toast-text);
     font-size: 12.5px;
+    max-width: calc(100vw - 32px);
     box-shadow: var(--shadow-md);
     transform: translateX(-50%);
     animation: toast-in 0.24s var(--ease-out);
+  }
+
+  .toast > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .toast.has-action {
+    padding: 5px 6px 5px 16px;
+  }
+
+  .toast-action {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--toast-action-bg);
+    color: var(--toast-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: background 0.12s ease, opacity 0.12s ease;
+  }
+
+  .toast-action:hover:not(:disabled) {
+    background: var(--toast-action-bg-hover);
+  }
+
+  .toast-action:disabled {
+    opacity: 0.6;
   }
 
   @keyframes toast-in {

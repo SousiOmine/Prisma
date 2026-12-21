@@ -896,26 +896,30 @@ func (c *Core) SaveMemo(libraryID, memoID, title, bodyHTML string) (*MemoDetail,
 }
 
 // TrashMemo moves a memo into the library's .prisma/trash folder and drops it
-// from the index.
-func (c *Core) TrashMemo(libraryID, memoID string) error {
+// from the index. It returns the name of the file in the trash folder, which
+// RestoreTrash takes.
+func (c *Core) TrashMemo(libraryID, memoID string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	op, err := c.ensureOpenLocked(libraryID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	row, err := op.store.GetMemo(memoID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return errors.New("メモが見つかりません")
+			return "", errors.New("メモが見つかりません")
 		}
-		return err
+		return "", err
 	}
-	if _, err := op.lib.TrashMemo(row.RelPath); err != nil {
-		return err
+	name, err := op.lib.TrashMemo(row.RelPath)
+	if err != nil {
+		return "", err
 	}
-	_, err = op.store.DeleteMemoByRel(row.RelPath)
-	return err
+	if _, err := op.store.DeleteMemoByRel(row.RelPath); err != nil {
+		return name, err
+	}
+	return name, nil
 }
 
 // Search returns memos matching every term of query, ranked with title

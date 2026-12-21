@@ -31,8 +31,12 @@ func TestTrashListRestoreDelete(t *testing.T) {
 	if _, err := c.SaveMemo(lib.ID, m.ID, "消すメモ", "<p>本文です</p>"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+	trashName, err := c.TrashMemo(lib.ID, m.ID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasSuffix(trashName, ".html") {
+		t.Fatalf("trash name = %q", trashName)
 	}
 
 	list, err := c.ListTrash(lib.ID)
@@ -43,6 +47,9 @@ func TestTrashListRestoreDelete(t *testing.T) {
 		t.Fatalf("ListTrash = %+v", list)
 	}
 	e := list[0]
+	if e.Name != trashName {
+		t.Fatalf("entry name = %q, want %q", e.Name, trashName)
+	}
 	if e.MemoID != m.ID || e.Title != "消すメモ" || !strings.Contains(e.Snippet, "本文です") {
 		t.Fatalf("entry = %+v", e)
 	}
@@ -82,7 +89,7 @@ func TestTrashListRestoreDelete(t *testing.T) {
 		t.Fatalf("memos after restore = %+v", all)
 	}
 
-	if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+	if _, err := c.TrashMemo(lib.ID, m.ID); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = c.ListTrash(lib.ID)
@@ -112,7 +119,7 @@ func TestEmptyTrash(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+		if _, err := c.TrashMemo(lib.ID, m.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -307,7 +314,7 @@ func TestRestoreTrashIntoExistingFileFails(t *testing.T) {
 	if _, err := c.SaveMemo(lib.ID, m.ID, "元のメモ", "<p>元</p>"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.TrashMemo(lib.ID, m.ID); err != nil {
+	if _, err := c.TrashMemo(lib.ID, m.ID); err != nil {
 		t.Fatal(err)
 	}
 	trash, _ := c.ListTrash(lib.ID)

@@ -425,8 +425,9 @@ func (s *AppService) ClipShared(libraryID, notebookID, text, subject string) (*c
 	return s.core.ClipShared(libraryID, notebookID, text, subject)
 }
 
-// TrashMemo moves a memo to the library's trash folder.
-func (s *AppService) TrashMemo(libraryID, memoID string) error {
+// TrashMemo moves a memo to the library's trash folder and returns the name
+// of the file in the trash.
+func (s *AppService) TrashMemo(libraryID, memoID string) (string, error) {
 	return s.core.TrashMemo(libraryID, memoID)
 }
 
