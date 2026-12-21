@@ -230,3 +230,32 @@ func TestValidateName(t *testing.T) {
 		}
 	}
 }
+
+func TestTrashMemoNameCollisions(t *testing.T) {
+	lib, _ := Create(t.TempDir(), "L")
+	id := "019b0000-0000-7000-8000-00000000000c"
+	var names []string
+	for _, dir := range []string{"a", "b", "c", "d"} {
+		rel := dir + "/" + id + ".html"
+		doc := memo.New(id, time.Now())
+		doc.Title = "消す " + dir
+		if _, err := lib.WriteMemo(rel, doc); err != nil {
+			t.Fatal(err)
+		}
+		name, err := lib.TrashMemo(rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		if seen[n] {
+			t.Fatalf("duplicate trash name: %v", names)
+		}
+		seen[n] = true
+		if _, err := os.Stat(filepath.Join(lib.Root, PrismaDirName, TrashDirName, n)); err != nil {
+			t.Fatalf("trash file missing for %s: %v", n, err)
+		}
+	}
+}

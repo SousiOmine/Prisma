@@ -242,6 +242,37 @@ func (s *AppService) RenameNotebook(libraryID, notebookID, name string) (*core.N
 	return s.core.RenameNotebook(libraryID, notebookID, name)
 }
 
+// DeleteNotebook deletes a notebook and its subnotebooks. Memos inside move
+// to the trash.
+func (s *AppService) DeleteNotebook(libraryID, notebookID string) (int, error) {
+	return s.core.DeleteNotebook(libraryID, notebookID)
+}
+
+// ListTrash returns the memos in the library's trash folder.
+func (s *AppService) ListTrash(libraryID string) ([]core.TrashEntry, error) {
+	return s.core.ListTrash(libraryID)
+}
+
+// GetTrash reads one trashed memo for preview.
+func (s *AppService) GetTrash(libraryID, name string) (*core.TrashDetail, error) {
+	return s.core.GetTrash(libraryID, name)
+}
+
+// RestoreTrash moves a trashed memo back to its original notebook.
+func (s *AppService) RestoreTrash(libraryID, name string) (*core.MemoDetail, error) {
+	return s.core.RestoreTrash(libraryID, name)
+}
+
+// DeleteTrashEntry permanently removes one memo from the trash.
+func (s *AppService) DeleteTrashEntry(libraryID, name string) error {
+	return s.core.DeleteTrashEntry(libraryID, name)
+}
+
+// EmptyTrash permanently removes every memo from the trash.
+func (s *AppService) EmptyTrash(libraryID string) (int, error) {
+	return s.core.EmptyTrash(libraryID)
+}
+
 // ListMemos returns the memo list for a view.
 func (s *AppService) ListMemos(libraryID string, filter core.ListFilter) ([]core.MemoSummary, error) {
 	return s.core.ListMemos(libraryID, filter)

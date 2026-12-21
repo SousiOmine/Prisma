@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, ChevronDown, Folder, Inbox, LibraryBig, NotebookText, Plus, Settings, X } from '@lucide/svelte';
+  import { Check, ChevronDown, Folder, Inbox, LibraryBig, NotebookText, Plus, Settings, Trash2, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -17,6 +17,7 @@
     onOpenAddLibrary: () => void;
     onRemoveLibrary: (lib: LibraryInfo) => void;
     onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
+    onDeleteNotebook: (nb: FlatNotebook) => void;
     onOpenSettings: () => void;
     narrow?: boolean;
     onCloseNav?: () => void;
@@ -33,6 +34,7 @@
     onOpenAddLibrary,
     onRemoveLibrary,
     onCreateNotebook,
+    onDeleteNotebook,
     onOpenSettings,
     narrow = false,
     onCloseNav,
@@ -171,14 +173,24 @@
             <span class="label">{nb.name}</span>
             {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
           </button>
-          <button
-            class="nb-add"
-            title="サブノートブックを追加"
-            aria-label="サブノートブックを追加"
-            onclick={() => startCreate(nb.id)}
-          >
-            <Plus size={14} />
-          </button>
+          <div class="nb-actions">
+            <button
+              class="nb-action"
+              title="サブノートブックを追加"
+              aria-label={`${nb.name}にサブノートブックを追加`}
+              onclick={() => startCreate(nb.id)}
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              class="nb-action nb-del"
+              title="ノートブックを削除"
+              aria-label={`${nb.name}を削除`}
+              onclick={() => onDeleteNotebook(nb)}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
         </div>
         {#if creating && creating.libraryId === activeLibraryId && creating.parentId === nb.id}
           {@render nameInput(nb.depth + 1)}
@@ -188,6 +200,10 @@
       <button class="nav-item" class:active={viewKind === 'unfiled'} onclick={() => selectView('unfiled')}>
         <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
         <span class="label">未分類</span>
+      </button>
+      <button class="nav-item trash-nav" class:active={viewKind === 'trash'} onclick={() => selectView('trash')}>
+        <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span class="label">ごみ箱</span>
       </button>
     {/if}
   </div>
@@ -548,34 +564,54 @@
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
-    padding-right: 30px;
+    padding-right: 58px;
   }
 
-  /* ホバー中は行の上に＋を重ねて出す。件数はその場で隠す。 */
+  .trash-nav {
+    margin-top: 6px;
+  }
+
+  /* ホバー中は行の上に操作ボタンを重ねて出す。件数はその場で隠す。 */
   .nb-row:hover > .nav-item:not(.active) {
     background: var(--bg-hover);
   }
 
-  .nb-add {
+  .nb-actions {
     position: absolute;
     top: 50%;
     right: 5px;
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    color: var(--text-tertiary);
+    display: flex;
+    align-items: center;
+    gap: 1px;
     opacity: 0;
-    transform: translateY(-50%);
     pointer-events: none;
-    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+    transform: translateY(-50%);
+    transition: opacity 0.12s ease;
   }
 
-  .nb-row:hover .nb-add,
-  .nb-row:focus-within .nb-add {
+  .nb-row:hover .nb-actions,
+  .nb-row:focus-within .nb-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  .nb-action {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--text-tertiary);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .nb-action:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .nb-del:hover {
+    color: var(--accent-ink);
   }
 
   .nb-row:hover .count,
@@ -583,9 +619,15 @@
     opacity: 0;
   }
 
-  .nb-add:hover {
-    background: var(--bg-hover);
-    color: var(--text);
+  @media (hover: none) {
+    .nb-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .nb-row .count {
+      display: none;
+    }
   }
 
   .new-nb {

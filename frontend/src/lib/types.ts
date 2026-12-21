@@ -1,6 +1,6 @@
 import type { MemoDetail, NotebookInfo } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
 
-export type ViewKind = 'all' | 'notebook' | 'unfiled';
+export type ViewKind = 'all' | 'notebook' | 'unfiled' | 'trash';
 export type FlatNotebook = NotebookInfo & { depth: number };
 
 /** A list row built locally from a fresh detail (right after creating). */

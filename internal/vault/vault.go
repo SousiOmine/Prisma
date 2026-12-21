@@ -272,10 +272,23 @@ func (l *Library) TrashMemo(relPath string) (string, error) {
 		return "", err
 	}
 	base := path.Base(relPath)
+	ext := path.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	now := time.Now().UnixMilli()
 	name := base
-	if _, err := os.Stat(filepath.Join(trashDir, name)); err == nil {
-		stem := strings.TrimSuffix(base, path.Ext(base))
-		name = stem + "-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + path.Ext(base)
+	for i := 0; ; i++ {
+		_, err := os.Stat(filepath.Join(trashDir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		suffix := strconv.FormatInt(now, 10)
+		if i > 0 {
+			suffix += "-" + strconv.Itoa(i)
+		}
+		name = stem + "-" + suffix + ext
 	}
 	dst := filepath.Join(trashDir, name)
 
@@ -295,6 +308,128 @@ func (l *Library) TrashMemo(relPath string) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// EnsureNotebookPath creates missing folders along relDir and writes a
+// .notebook.json sidecar for each folder it creates. Existing folders are left
+// as they are.
+func (l *Library) EnsureNotebookPath(relDir string) error {
+	relDir = strings.Trim(relDir, "/")
+	if relDir == "" || relDir == "." {
+		return nil
+	}
+	cur := ""
+	for _, part := range strings.Split(relDir, "/") {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\\:") {
+			return fmt.Errorf("vault: invalid notebook path: %s", relDir)
+		}
+		parent := cur
+		cur = path.Join(cur, part)
+		abs := l.Abs(cur)
+		st, err := os.Stat(abs)
+		if err == nil {
+			if !st.IsDir() {
+				return fmt.Errorf("vault: %s is not a folder", cur)
+			}
+			continue
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.Mkdir(abs, 0o755); err != nil {
+			return err
+		}
+		meta := NotebookMeta{ID: uuidv7.New(), Sort: l.nextNotebookSort(parent), CreatedAt: memo.FormatTime(time.Now())}
+		if err := l.WriteNotebookMeta(cur, meta); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteNotebook moves every memo HTML file under relDir into the library
+// trash and removes the folder with its subfolders and notebook metadata. It
+// refuses to delete when the folder contains files that are not memos, so no
+// unknown data is lost.
+func (l *Library) DeleteNotebook(relDir string) (int, error) {
+	relDir = strings.Trim(relDir, "/")
+	if relDir == "" || relDir == "." || strings.HasPrefix(relDir, "..") {
+		return 0, errors.New("vault: cannot delete the library root")
+	}
+	root := l.Abs(relDir)
+	st, err := os.Stat(root)
+	if err != nil {
+		return 0, err
+	}
+	if !st.IsDir() {
+		return 0, fmt.Errorf("vault: %s is not a folder", relDir)
+	}
+	var memos, others, metaFiles, junkFiles, dirs []string
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if p != root && isIgnoredDir(d.Name()) {
+				others = append(others, path.Join(relDir, rel))
+				return filepath.SkipDir
+			}
+			dirs = append(dirs, p)
+			return nil
+		}
+		name := d.Name()
+		switch {
+		case strings.EqualFold(path.Ext(name), MemoExt):
+			relPath := path.Join(relDir, rel)
+			if _, derr := l.ReadMemo(relPath); derr != nil {
+				others = append(others, relPath)
+			} else {
+				memos = append(memos, relPath)
+			}
+		case name == NotebookMetaName:
+			metaFiles = append(metaFiles, p)
+		case name == ".DS_Store" || name == "Thumbs.db" || name == "desktop.ini":
+			junkFiles = append(junkFiles, p)
+		default:
+			others = append(others, path.Join(relDir, rel))
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if len(others) > 0 {
+		return 0, fmt.Errorf("vault: メモ以外のファイルが含まれています: %s", others[0])
+	}
+	count := 0
+	for _, m := range memos {
+		if _, err := l.TrashMemo(m); err != nil {
+			return count, err
+		}
+		count++
+	}
+	for _, p := range metaFiles {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return count, err
+		}
+	}
+	for _, p := range junkFiles {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return count, err
+		}
+	}
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, d := range dirs {
+		if err := os.Remove(d); err != nil {
+			return count, err
+		}
+	}
+	return count, nil
 }
 
 // AttachmentNamePattern matches the "<sha256>.<ext>" names stored under

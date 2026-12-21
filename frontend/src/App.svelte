@@ -9,6 +9,8 @@
     MemoSummary,
     NotebookInfo,
     State,
+    TrashDetail,
+    TrashEntry,
   } from '../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import type { UpdateStatus } from '../bindings/github.com/SousiOmine/Prisma/models';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
@@ -19,6 +21,8 @@
   import PairDialog from './lib/PairDialog.svelte';
   import SettingsDialog from './lib/SettingsDialog.svelte';
   import Sidebar from './lib/Sidebar.svelte';
+  import TrashList from './lib/TrashList.svelte';
+  import TrashPane from './lib/TrashPane.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
@@ -42,6 +46,13 @@
   let searchQuery = $state('');
   let moveTargetId = $state('');
   let moveBusy = $state(false);
+  let trashEntries = $state<TrashEntry[]>([]);
+  let trashLoading = $state(false);
+  let trashBusy = $state(false);
+  let selectedTrashName = $state('');
+  let currentTrash = $state<TrashDetail | null>(null);
+  let trashListSeq = 0;
+  let trashOpenSeq = 0;
 
   let appearance = $state<Appearance>({ theme: 'system', accent: '#d64050' });
   let settingsOpen = $state(false);
@@ -90,6 +101,7 @@
     () => memos.find((m) => m.id === moveTargetId) ?? (currentMemo?.id === moveTargetId ? currentMemo : null),
   );
   const viewHeading = $derived.by(() => {
+    if (viewKind === 'trash') return 'ごみ箱';
     if (searchQuery.trim()) return '検索結果';
     if (viewKind === 'notebook') return notebooks.find((n) => n.id === viewNotebookId)?.name ?? 'ノートブック';
     if (viewKind === 'unfiled') return '未分類';
@@ -97,7 +109,7 @@
   });
   const noticeUpdate = $derived(update && hasUpdate(update) ? update : null);
   const desktopPlatform = $derived(platform !== '' && platform !== 'android');
-  const mobilePane = $derived(narrow ? (mobileNavOpen ? 'sidebar' : currentMemo ? 'editor' : 'list') : '');
+  const mobilePane = $derived(narrow ? (mobileNavOpen ? 'sidebar' : currentMemo || currentTrash ? 'editor' : 'list') : '');
 
   function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
     const byParent = new Map<string, NotebookInfo[]>();
@@ -212,6 +224,10 @@
 
     if (narrow && mobileNavOpen) {
       mobileNavOpen = false;
+      return 'handled';
+    }
+    if (currentTrash) {
+      closeMobileTrash();
       return 'handled';
     }
     if (currentMemo) {
@@ -346,6 +362,12 @@
     currentMemo = null;
     notebooks = [];
     memos = [];
+    trashEntries = [];
+    selectedTrashName = '';
+    currentTrash = null;
+    memoSeq++;
+    trashListSeq++;
+    trashOpenSeq++;
     await refreshLibrary();
     flushPendingShare();
   }
@@ -360,7 +382,7 @@
       showToast(errorMessage(err));
     }
     if (lib !== activeLibraryId) return;
-    await Promise.all([loadNotebooks(), loadMemos()]);
+    await Promise.all([loadNotebooks(), loadCurrentView()]);
     await reloadCurrentMemoIfChanged();
   }
 
@@ -369,7 +391,7 @@
   async function reloadFromExternalChange() {
     const lib = activeLibraryId;
     if (!lib) return;
-    await Promise.all([loadNotebooks(), loadMemos()]);
+    await Promise.all([loadNotebooks(), loadCurrentView()]);
     if (lib !== activeLibraryId) return;
     if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
       viewKind = 'all';
@@ -451,6 +473,128 @@
     }
   }
 
+  async function loadTrash() {
+    const lib = activeLibraryId;
+    if (!lib) {
+      trashEntries = [];
+      return;
+    }
+    const seq = ++trashListSeq;
+    trashLoading = true;
+    try {
+      const res = (await AppService.ListTrash(lib)) ?? [];
+      if (seq !== trashListSeq) return;
+      trashEntries = res;
+      if (selectedTrashName && !res.some((e) => e.name === selectedTrashName)) {
+        closeMobileTrash();
+      }
+    } catch (err) {
+      if (seq === trashListSeq) showToast(errorMessage(err));
+    } finally {
+      if (seq === trashListSeq) trashLoading = false;
+    }
+  }
+
+  async function loadCurrentView() {
+    if (viewKind === 'trash') {
+      await loadTrash();
+    } else {
+      await loadMemos();
+    }
+  }
+
+  async function selectTrash(name: string) {
+    if (name === selectedTrashName) return;
+    const lib = activeLibraryId;
+    if (!lib) return;
+    const seq = ++trashOpenSeq;
+    selectedTrashName = name;
+    try {
+      const d = await AppService.GetTrash(lib, name);
+      if (seq !== trashOpenSeq || selectedTrashName !== name) return;
+      currentTrash = d;
+    } catch (err) {
+      if (seq !== trashOpenSeq || selectedTrashName !== name) return;
+      selectedTrashName = '';
+      currentTrash = null;
+      showToast(errorMessage(err));
+    }
+  }
+
+  function closeMobileTrash() {
+    trashOpenSeq++;
+    selectedTrashName = '';
+    currentTrash = null;
+  }
+
+  function restoreCurrentTrash() {
+    if (currentTrash) void restoreTrash(currentTrash.name);
+  }
+
+  function deleteCurrentTrash() {
+    if (currentTrash) askDeleteTrashEntry(currentTrash);
+  }
+
+  async function restoreTrash(name: string) {
+    const lib = activeLibraryId;
+    if (!lib || trashBusy) return;
+    trashBusy = true;
+    try {
+      const d = await AppService.RestoreTrash(lib, name);
+      if (lib !== activeLibraryId) return;
+      trashEntries = trashEntries.filter((e) => e.name !== name);
+      if (selectedTrashName === name) closeMobileTrash();
+      showToast(d?.title ? `「${d.title}」を元に戻しました` : 'メモを元に戻しました');
+      void loadNotebooks();
+      await loadTrash();
+    } catch (err) {
+      if (lib === activeLibraryId) {
+        showToast(errorMessage(err));
+        void loadNotebooks();
+        await loadTrash();
+      }
+    } finally {
+      trashBusy = false;
+    }
+  }
+
+  function askDeleteTrashEntry(entry: TrashEntry) {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    confirm = {
+      title: 'メモを完全に削除',
+      message: `「${entry.title || '無題'}」を完全に削除します。元に戻せません。`,
+      confirmLabel: '完全に削除',
+      action: async () => {
+        await AppService.DeleteTrashEntry(lib, entry.name);
+        trashEntries = trashEntries.filter((e) => e.name !== entry.name);
+        if (selectedTrashName === entry.name) closeMobileTrash();
+        showToast('メモを完全に削除しました');
+        await loadTrash();
+      },
+    };
+  }
+
+  function askEmptyTrash() {
+    const lib = activeLibraryId;
+    if (!lib || trashEntries.length === 0) return;
+    const count = trashEntries.length;
+    confirm = {
+      title: 'ごみ箱を空にする',
+      message: `ごみ箱にある${count}件のメモを完全に削除します。元に戻せません。`,
+      confirmLabel: '空にする',
+      action: async () => {
+        await AppService.EmptyTrash(lib);
+        trashOpenSeq++;
+        selectedTrashName = '';
+        currentTrash = null;
+        trashEntries = [];
+        showToast('ごみ箱を空にしました');
+        await loadTrash();
+      },
+    };
+  }
+
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   function handleQuery(q: string) {
     searchQuery = q;
@@ -470,15 +614,35 @@
       selectedMemoId = '';
       currentMemo = null;
       notebooks = [];
+      trashEntries = [];
+      selectedTrashName = '';
+      currentTrash = null;
       viewKind = kind;
       viewNotebookId = notebookId;
+      memoSeq++;
+      trashListSeq++;
+      trashOpenSeq++;
       await refreshLibrary();
       return;
+    }
+    const nextTrash = kind === 'trash';
+    if (nextTrash) {
+      memoSeq++;
+      selectedMemoId = '';
+      currentMemo = null;
+      memoLoading = false;
+      if (viewKind !== 'trash') closeMobileTrash();
+    } else if (viewKind === 'trash') {
+      closeMobileTrash();
     }
     viewKind = kind;
     viewNotebookId = notebookId;
     searchQuery = '';
-    await loadMemos();
+    if (nextTrash) {
+      await loadTrash();
+    } else {
+      await loadMemos();
+    }
   }
 
   let memoSeq = 0;
@@ -516,6 +680,12 @@
       const notebookId = viewKind === 'notebook' ? viewNotebookId : '';
       const d = await AppService.ClipShared(activeLibraryId, notebookId, input.text, input.subject ?? '');
       if (!d) return;
+      if (viewKind === 'trash') {
+        viewKind = 'all';
+        viewNotebookId = '';
+        searchQuery = '';
+        closeMobileTrash();
+      }
       if (searchQuery.trim()) searchQuery = '';
       await loadMemos();
       selectedMemoId = d.id;
@@ -540,7 +710,7 @@
 
   async function newMemo() {
     const lib = activeLibraryId;
-    if (!lib) return;
+    if (!lib || viewKind === 'trash') return;
     await editorRef?.flush?.();
     const notebookId = viewKind === 'notebook' ? viewNotebookId : '';
     try {
@@ -668,6 +838,79 @@
       showToast(errorMessage(err));
       return false;
     }
+  }
+
+  function notebookSubtreeIds(rootId: string): Set<string> {
+    const ids = new Set<string>([rootId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of notebooks) {
+        if (!ids.has(n.id) && ids.has(n.parentId ?? '')) {
+          ids.add(n.id);
+          changed = true;
+        }
+      }
+    }
+    return ids;
+  }
+
+  async function deleteNotebook(nb: FlatNotebook) {
+    const lib = activeLibraryId;
+    if (!lib) return;
+    const affected = notebookSubtreeIds(nb.id);
+    try {
+      await editorRef?.flush?.();
+      const count = await AppService.DeleteNotebook(lib, nb.id);
+      if (lib !== activeLibraryId) return;
+      if (viewKind === 'notebook' && affected.has(viewNotebookId)) {
+        viewKind = 'all';
+        viewNotebookId = '';
+        searchQuery = '';
+      }
+      if (currentMemo && affected.has(currentMemo.notebookId)) {
+        memoSeq++;
+        selectedMemoId = '';
+        currentMemo = null;
+        memoLoading = false;
+      }
+      showToast(
+        count > 0
+          ? `ノートブックを削除し、${count}件のメモをゴミ箱に移動しました`
+          : 'ノートブックを削除しました',
+      );
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      if (lib === activeLibraryId) {
+        await loadNotebooks();
+        if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
+          viewKind = 'all';
+          viewNotebookId = '';
+          searchQuery = '';
+        }
+        const openMemo = currentMemo;
+        if (openMemo && openMemo.notebookId && !notebooks.some((n) => n.id === openMemo.notebookId)) {
+          memoSeq++;
+          selectedMemoId = '';
+          currentMemo = null;
+          memoLoading = false;
+        }
+        if (viewKind === 'trash') await loadTrash();
+        else await loadMemos();
+      }
+    }
+  }
+
+  function askDeleteNotebook(nb: FlatNotebook) {
+    confirm = {
+      title: 'ノートブックを削除',
+      message: `「${nb.name}」とサブノートブックを削除します。中のメモはゴミ箱に移動します。`,
+      confirmLabel: '削除',
+      action: async () => {
+        await deleteNotebook(nb);
+      },
+    };
   }
 
   function askRemoveLibrary(lib: LibraryInfo) {
@@ -884,6 +1127,7 @@
       onOpenAddLibrary={() => (showLibraryDialog = true)}
       onRemoveLibrary={askRemoveLibrary}
       onCreateNotebook={createNotebook}
+      onDeleteNotebook={askDeleteNotebook}
       onOpenSettings={() => (settingsOpen = true)}
       {narrow}
       onCloseNav={() => (mobileNavOpen = false)}
@@ -894,22 +1138,56 @@
         {/if}
       {/snippet}
     </Sidebar>
-    <NoteList
-      {memos}
-      selectedId={selectedMemoId}
-      heading={viewHeading}
-      query={searchQuery}
-      loading={listLoading}
-      onSelect={selectMemo}
-      onNew={newMemo}
-      onQuery={handleQuery}
-      onDuplicate={duplicateMemo}
-      onMove={openMoveDialog}
-      onTrash={handleTrash}
-      {narrow}
-      onMenu={() => (mobileNavOpen = true)}
-    />
-    {#if currentMemo}
+    {#if viewKind === 'trash'}
+      <TrashList
+        entries={trashEntries}
+        selectedName={selectedTrashName}
+        loading={trashLoading}
+        onSelect={selectTrash}
+        onRestore={restoreTrash}
+        onDelete={askDeleteTrashEntry}
+        onEmpty={askEmptyTrash}
+        {narrow}
+        onMenu={() => (mobileNavOpen = true)}
+      />
+    {:else}
+      <NoteList
+        {memos}
+        selectedId={selectedMemoId}
+        heading={viewHeading}
+        query={searchQuery}
+        loading={listLoading}
+        onSelect={selectMemo}
+        onNew={newMemo}
+        onQuery={handleQuery}
+        onDuplicate={duplicateMemo}
+        onMove={openMoveDialog}
+        onTrash={handleTrash}
+        {narrow}
+        onMenu={() => (mobileNavOpen = true)}
+      />
+    {/if}
+    {#if viewKind === 'trash'}
+      {#if currentTrash}
+        {#key currentTrash.name}
+          <TrashPane
+            entry={currentTrash}
+            {narrow}
+            busy={trashBusy}
+            onRestore={restoreCurrentTrash}
+            onDelete={deleteCurrentTrash}
+            onBack={closeMobileTrash}
+          />
+        {/key}
+      {:else}
+        <main class="editor-empty">
+          <div class="editor-empty-inner">
+            <p class="empty-title">ごみ箱のメモを選択してください</p>
+            <p class="empty-hint">元に戻すか、完全に削除できます。</p>
+          </div>
+        </main>
+      {/if}
+    {:else if currentMemo}
       <EditorPane
         bind:this={editorRef}
         memo={currentMemo}
@@ -1027,6 +1305,7 @@
   .app-shell.narrow :global(.sidebar),
   .app-shell.narrow :global(.list-pane),
   .app-shell.narrow :global(.editor-pane),
+  .app-shell.narrow :global(.trash-pane),
   .app-shell.narrow :global(.editor-empty) {
     grid-column: 1;
     grid-row: 1;
@@ -1075,7 +1354,8 @@
     animation: pane-fade 0.18s ease-out;
   }
 
-  .app-shell.narrow[data-pane='editor'] :global(.editor-pane) {
+  .app-shell.narrow[data-pane='editor'] :global(.editor-pane),
+  .app-shell.narrow[data-pane='editor'] :global(.trash-pane) {
     display: flex;
     animation: pane-from-right 0.24s var(--ease-out);
   }
