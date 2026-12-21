@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Check, ChevronDown, Folder, Inbox, LibraryBig, NotebookText, Plus, Settings, Trash2, X } from '@lucide/svelte';
+  import { ContextMenu } from 'bits-ui';
+  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Trash2, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -17,6 +18,7 @@
     onOpenAddLibrary: () => void;
     onRemoveLibrary: (lib: LibraryInfo) => void;
     onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
+    onRenameNotebook: (nb: FlatNotebook) => void;
     onDeleteNotebook: (nb: FlatNotebook) => void;
     onOpenSettings: () => void;
     narrow?: boolean;
@@ -34,6 +36,7 @@
     onOpenAddLibrary,
     onRemoveLibrary,
     onCreateNotebook,
+    onRenameNotebook,
     onDeleteNotebook,
     onOpenSettings,
     narrow = false,
@@ -110,6 +113,21 @@
     if (ok) cancel();
   }
 
+  function openMenuFromKeyboard(e: KeyboardEvent) {
+    if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    e.preventDefault();
+    el.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + 12,
+        clientY: rect.bottom - 4,
+      }),
+    );
+  }
+
   function onInputKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -163,35 +181,39 @@
       {/if}
 
       {#each notebooks as nb (nb.id)}
-        <div class="nb-row" style="--depth:{nb.depth}">
-          <button
-            class="nav-item"
-            class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
-            onclick={() => selectView('notebook', nb.id)}
-          >
-            <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
-            <span class="label">{nb.name}</span>
-            {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
-          </button>
-          <div class="nb-actions">
-            <button
-              class="nb-action"
-              title="サブノートブックを追加"
-              aria-label={`${nb.name}にサブノートブックを追加`}
-              onclick={() => startCreate(nb.id)}
-            >
-              <Plus size={14} />
-            </button>
-            <button
-              class="nb-action nb-del"
-              title="ノートブックを削除"
-              aria-label={`${nb.name}を削除`}
-              onclick={() => onDeleteNotebook(nb)}
-            >
-              <Trash2 size={14} />
-            </button>
-          </div>
-        </div>
+        <ContextMenu.Root>
+          <ContextMenu.Trigger class="nb-context-trigger">
+            <div class="nb-row" style="--depth:{nb.depth}">
+              <button
+                class="nav-item"
+                class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
+                onclick={() => selectView('notebook', nb.id)}
+                onkeydown={openMenuFromKeyboard}
+              >
+                <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
+                <span class="label">{nb.name}</span>
+                {#if nb.memoCount > 0}<span class="count">{nb.memoCount}</span>{/if}
+              </button>
+            </div>
+          </ContextMenu.Trigger>
+          <ContextMenu.Portal>
+            <ContextMenu.Content class="nb-context-menu" sideOffset={4}>
+              <ContextMenu.Item class="nb-menu-item" textValue="名前を変更" onSelect={() => onRenameNotebook(nb)}>
+                <Pencil size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>名前を変更</span>
+              </ContextMenu.Item>
+              <ContextMenu.Item class="nb-menu-item" textValue="サブノートブックを追加" onSelect={() => startCreate(nb.id)}>
+                <FolderPlus size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>サブノートブックを追加</span>
+              </ContextMenu.Item>
+              <ContextMenu.Separator class="nb-menu-separator" />
+              <ContextMenu.Item class="nb-menu-item danger" textValue="削除" onSelect={() => onDeleteNotebook(nb)}>
+                <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>削除</span>
+              </ContextMenu.Item>
+            </ContextMenu.Content>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
         {#if creating && creating.libraryId === activeLibraryId && creating.parentId === nb.id}
           {@render nameInput(nb.depth + 1)}
         {/if}
@@ -561,73 +583,64 @@
     align-items: center;
   }
 
+  :global(.nb-context-trigger) {
+    display: block;
+    width: 100%;
+  }
+
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
-    padding-right: 58px;
   }
 
   .trash-nav {
     margin-top: 6px;
   }
 
-  /* ホバー中は行の上に操作ボタンを重ねて出す。件数はその場で隠す。 */
   .nb-row:hover > .nav-item:not(.active) {
     background: var(--bg-hover);
   }
 
-  .nb-actions {
-    position: absolute;
-    top: 50%;
-    right: 5px;
+  :global(.nb-context-menu) {
+    z-index: 60;
+    animation: menu-in 0.16s var(--ease-out);
+    min-width: 196px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow-md);
+  }
+
+  :global(.nb-menu-item) {
     display: flex;
     align-items: center;
-    gap: 1px;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-50%);
-    transition: opacity 0.12s ease;
-  }
-
-  .nb-row:hover .nb-actions,
-  .nb-row:focus-within .nb-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  .nb-action {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    color: var(--text-tertiary);
-    transition: background 0.12s ease, color 0.12s ease;
-  }
-
-  .nb-action:hover {
-    background: var(--bg-hover);
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 8px;
+    font-size: 13px;
     color: var(--text);
+    user-select: none;
   }
 
-  .nb-del:hover {
+  :global(.nb-menu-item[data-highlighted]) {
+    background: var(--bg-hover);
+  }
+
+  :global(.nb-menu-item.danger) {
     color: var(--accent-ink);
   }
 
-  .nb-row:hover .count,
-  .nb-row:focus-within .count {
-    opacity: 0;
+  :global(.nb-menu-item svg) {
+    flex-shrink: 0;
+    opacity: 0.78;
   }
 
-  @media (hover: none) {
-    .nb-actions {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .nb-row .count {
-      display: none;
-    }
+  :global(.nb-menu-separator) {
+    height: 1px;
+    margin: 4px 7px;
+    background: var(--border);
   }
 
   .new-nb {

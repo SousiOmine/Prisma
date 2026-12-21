@@ -19,6 +19,7 @@
   import MoveNotebookDialog from './lib/MoveNotebookDialog.svelte';
   import NoteList from './lib/NoteList.svelte';
   import PairDialog from './lib/PairDialog.svelte';
+  import RenameNotebookDialog from './lib/RenameNotebookDialog.svelte';
   import SettingsDialog from './lib/SettingsDialog.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import TrashList from './lib/TrashList.svelte';
@@ -53,6 +54,8 @@
   let currentTrash = $state<TrashDetail | null>(null);
   let trashListSeq = 0;
   let trashOpenSeq = 0;
+  let renameTarget = $state<FlatNotebook | null>(null);
+  let renameBusy = $state(false);
 
   let appearance = $state<Appearance>({ theme: 'system', accent: '#d64050' });
   let settingsOpen = $state(false);
@@ -204,6 +207,10 @@
       showLibraryDialog = false;
       return 'handled';
     }
+    if (renameTarget) {
+      if (!renameBusy) renameTarget = null;
+      return 'handled';
+    }
     if (confirm) {
       if (!confirmBusy) confirm = null;
       return 'handled';
@@ -275,7 +282,7 @@
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
       e.preventDefault();
-      if (appState && !showLibraryDialog && !settingsOpen && !confirm) void newMemo();
+      if (appState && !showLibraryDialog && !settingsOpen && !confirm && !renameTarget) void newMemo();
     }
   }
 
@@ -372,6 +379,8 @@
     memoSeq++;
     trashListSeq++;
     trashOpenSeq++;
+    renameTarget = null;
+    renameBusy = false;
     await refreshLibrary();
     flushPendingShare();
   }
@@ -435,17 +444,19 @@
 
   let listSeq = 0;
 
-  async function loadNotebooks() {
+  async function loadNotebooks(): Promise<boolean> {
     const lib = activeLibraryId;
     if (!lib) {
       notebooks = [];
-      return;
+      return false;
     }
     try {
       const nbs = (await AppService.ListNotebooks(lib)) ?? [];
       if (lib === activeLibraryId) notebooks = nbs;
+      return true;
     } catch (err) {
       showToast(errorMessage(err));
+      return false;
     }
   }
 
@@ -624,6 +635,8 @@
       trashEntries = [];
       selectedTrashName = '';
       currentTrash = null;
+      renameTarget = null;
+      renameBusy = false;
       viewKind = kind;
       viewNotebookId = notebookId;
       memoSeq++;
@@ -873,6 +886,42 @@
     } catch (err) {
       showToast(errorMessage(err));
       return false;
+    }
+  }
+
+  function openRenameNotebook(nb: FlatNotebook) {
+    renameBusy = false;
+    renameTarget = nb;
+  }
+
+  async function renameNotebook(name: string) {
+    const target = renameTarget;
+    const lib = activeLibraryId;
+    if (!target || !lib) return;
+    renameBusy = true;
+    try {
+      await editorRef?.flush?.();
+      await AppService.RenameNotebook(lib, target.id, name);
+      renameTarget = null;
+      if (lib !== activeLibraryId) return;
+      const loaded = await loadNotebooks();
+      if (!loaded) return;
+      if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
+        viewKind = 'all';
+        viewNotebookId = '';
+        searchQuery = '';
+        await loadMemos();
+      }
+      const openMemo = currentMemo;
+      if (openMemo && openMemo.notebookId && !notebooks.some((n) => n.id === openMemo.notebookId)) {
+        memoSeq++;
+        selectedMemoId = '';
+        currentMemo = null;
+        memoLoading = false;
+      }
+      showToast('ノートブックの名前を変更しました');
+    } finally {
+      renameBusy = false;
     }
   }
 
@@ -1224,6 +1273,7 @@
       onOpenAddLibrary={() => (showLibraryDialog = true)}
       onRemoveLibrary={askRemoveLibrary}
       onCreateNotebook={createNotebook}
+      onRenameNotebook={openRenameNotebook}
       onDeleteNotebook={askDeleteNotebook}
       onOpenSettings={() => (settingsOpen = true)}
       {narrow}
@@ -1333,6 +1383,14 @@
       onOpenExisting={dialogOpenExisting}
       onCreate={dialogCreate}
       android={platform === 'android'}
+    />
+  {/if}
+
+  {#if renameTarget}
+    <RenameNotebookDialog
+      currentName={renameTarget.name}
+      onRename={renameNotebook}
+      onClose={() => (renameTarget = null)}
     />
   {/if}
 
