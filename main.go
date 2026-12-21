@@ -56,24 +56,30 @@ func main() {
 	// Launched from the login item: start with the window hidden and stay in
 	// the background. The tray icon or a normal launch brings the window back.
 	startHidden := desktopSupported() && launchedAtLogin(os.Args)
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Prisma",
-		Width:            1280,
-		Height:           800,
-		MinWidth:         360,
-		MinHeight:        480,
-		Hidden:           startHidden,
-		BackgroundColour: application.NewRGB(255, 255, 255),
-		URL:              "/",
-	})
+	win := app.Window.NewWithOptions(prismaWindowOptions(startHidden))
 	svc.attachWindow(win)
 
 	if desktopSupported() {
-		setupDesktopLifecycle(app, win, svc)
+		setupDesktopLifecycle(app, svc)
 		svc.applyAutostart()
 	}
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// prismaWindowOptions returns the options shared by the main window and
+// additional windows opened from a second launch.
+func prismaWindowOptions(hidden bool) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Title:            "Prisma",
+		Width:            1280,
+		Height:           800,
+		MinWidth:         360,
+		MinHeight:        480,
+		Hidden:           hidden,
+		BackgroundColour: application.NewRGB(255, 255, 255),
+		URL:              "/",
 	}
 }

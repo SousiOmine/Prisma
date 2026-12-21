@@ -155,8 +155,10 @@
     void loadPlatform();
     void loadPendingPairs();
     pairUnsubscribe = Events.On('prisma:pair-request', (event) => addPairRequest(event.data));
-    quitUnsubscribe = Events.On('prisma:quit-request', () => {
-      void quitAfterFlush();
+    quitUnsubscribe = Events.On('prisma:quit-request', (event) => {
+      const data = event.data as { token?: unknown } | null;
+      const token = data && typeof data.token === 'string' ? data.token : '';
+      void finishQuit(token);
     });
     libraryChangeUnsubscribe = Events.On('prisma:library-changed', (event) => {
       const data = event.data as { libraryId?: unknown } | null;
@@ -424,6 +426,8 @@
     if (cur.updatedAt === d.updatedAt && cur.title === d.title && cur.bodyHtml === d.bodyHtml) return;
     if (editorRef?.applyExternal?.(d)) {
       currentMemo = d;
+    } else if (editorRef?.isDirty?.()) {
+      showToast('別のウィンドウでこのメモが更新されました');
     }
   }
 
@@ -1090,14 +1094,24 @@
     }
   }
 
-  async function quitAfterFlush() {
+  // 終了要求を受けたら、このウィンドウの未保存内容を保存してから応答する。
+  // すべてのウィンドウが応答するとバックエンドが終了する。
+  async function finishQuit(token: string) {
     try {
       await editorRef?.flush?.();
     } catch {
       // 保存できなくても終了は続ける。
     }
     try {
-      await AppService.QuitApp();
+      await AppService.QuitReady(token);
+    } catch {
+      // 失敗してもバックエンドのタイムアウトで終了する。
+    }
+  }
+
+  async function requestQuit() {
+    try {
+      await AppService.RequestQuit();
     } catch (err) {
       showToast(errorMessage(err));
     }
@@ -1222,7 +1236,7 @@
       updatesSupported={desktopPlatform}
       updateBusy={updateRestarting}
       onChange={changeAppearance}
-      onQuit={quitAfterFlush}
+      onQuit={requestQuit}
       onCheckUpdate={() => void checkUpdatesManually()}
       onRestartUpdate={() => void restartToUpdate()}
       onClose={() => (settingsOpen = false)}

@@ -35,7 +35,7 @@ func desktopSingleInstance(svc *AppService) *application.SingleInstanceOptions {
 		UniqueID: "com.sousiomine.prisma",
 		ExitCode: 0,
 		OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-			svc.showWindow()
+			svc.onSecondInstance()
 		},
 	}
 }
@@ -44,15 +44,7 @@ func desktopSingleInstance(svc *AppService) *application.SingleInstanceOptions {
 // window is closed and brings the window back from the tray, a second launch
 // or the macOS Dock. It also starts the loopback bridge for the browser
 // extension.
-func setupDesktopLifecycle(app *application.App, win *application.WebviewWindow, svc *AppService) {
-	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if quitRequested.Load() {
-			return
-		}
-		win.Hide()
-		e.Cancel()
-	})
-
+func setupDesktopLifecycle(app *application.App, svc *AppService) {
 	tray := app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
 		tray.SetTemplateIcon(icons.SystrayMacTemplate)
@@ -66,7 +58,7 @@ func setupDesktopLifecycle(app *application.App, win *application.WebviewWindow,
 	})
 	menu.AddSeparator()
 	menu.Add("終了").OnClick(func(*application.Context) {
-		svc.requestQuitFromTray()
+		svc.RequestQuit()
 	})
 	tray.SetMenu(menu)
 	tray.OnClick(func() {

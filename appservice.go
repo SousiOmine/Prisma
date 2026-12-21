@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/SousiOmine/Prisma/internal/bridge"
 	"github.com/SousiOmine/Prisma/internal/core"
@@ -25,8 +27,11 @@ const (
 type AppService struct {
 	core   *core.Core
 	app    *application.App
-	win    *application.WebviewWindow
 	bridge *bridge.Server
+
+	windowsMu sync.Mutex
+	windows   []*application.WebviewWindow
+	activeWin *application.WebviewWindow
 
 	updateMu     sync.Mutex
 	updateStatus UpdateStatus
@@ -36,7 +41,12 @@ type AppService struct {
 	watchMu sync.Mutex
 	watch   *libraryWatcher
 
-	quitOnce sync.Once
+	quitOnce    sync.Once
+	quitMu      sync.Mutex
+	quitStarted bool
+	quitPending int
+	quitSeq     int
+	quitSeen    map[string]bool
 }
 
 // NewAppService wraps the core for Wails.
@@ -48,26 +58,86 @@ func (s *AppService) attach(app *application.App) {
 	s.app = app
 }
 
+// attachWindow registers a window with the service. Every window, including
+// the main window, hides instead of closing so unsaved edits get a chance to
+// save and the window can be shown again later.
 func (s *AppService) attachWindow(win *application.WebviewWindow) {
-	s.win = win
-}
-
-// showWindow brings the main window back from the tray or the background.
-func (s *AppService) showWindow() {
-	if s.win == nil {
+	if win == nil {
 		return
 	}
-	s.win.Show()
-	s.win.UnMinimise()
-	s.win.Focus()
+	s.windowsMu.Lock()
+	s.windows = append(s.windows, win)
+	s.activeWin = win
+	s.windowsMu.Unlock()
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if quitRequested.Load() {
+			return
+		}
+		win.Hide()
+		e.Cancel()
+	})
+	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+		s.setActiveWindow(win)
+	})
+}
+
+func (s *AppService) setActiveWindow(win *application.WebviewWindow) {
+	s.windowsMu.Lock()
+	defer s.windowsMu.Unlock()
+	for _, w := range s.windows {
+		if w == win {
+			s.activeWin = win
+			return
+		}
+	}
+}
+
+func (s *AppService) windowCount() int {
+	s.windowsMu.Lock()
+	defer s.windowsMu.Unlock()
+	return len(s.windows)
+}
+
+func (s *AppService) windowList() []*application.WebviewWindow {
+	s.windowsMu.Lock()
+	defer s.windowsMu.Unlock()
+	return append([]*application.WebviewWindow(nil), s.windows...)
+}
+
+func (s *AppService) currentWindow() *application.WebviewWindow {
+	s.windowsMu.Lock()
+	defer s.windowsMu.Unlock()
+	if s.activeWin != nil {
+		return s.activeWin
+	}
+	if len(s.windows) == 0 {
+		return nil
+	}
+	return s.windows[len(s.windows)-1]
+}
+
+// showWindowOn brings one window back from the tray or the background.
+func (s *AppService) showWindowOn(win *application.WebviewWindow) {
+	if win == nil {
+		return
+	}
+	win.Show()
+	win.UnMinimise()
+	win.Focus()
+	s.setActiveWindow(win)
+}
+
+// showWindow brings the most recently focused window back.
+func (s *AppService) showWindow() {
+	s.showWindowOn(s.currentWindow())
 }
 
 // startBridge opens the loopback API that browser extensions talk to.
 func (s *AppService) startBridge() error {
 	srv, err := bridge.Start(s.core, appVersion(), func(req bridge.PairRequest) {
 		s.showWindow()
-		if s.app != nil {
-			s.app.Event.Emit(pairRequestEvent, req)
+		if win := s.currentWindow(); win != nil {
+			win.DispatchWailsEvent(&application.CustomEvent{Name: pairRequestEvent, Data: req, Sender: win.Name()})
 		}
 	})
 	if err != nil {
@@ -117,18 +187,64 @@ func (s *AppService) AnswerPairRequest(id string, allow bool) error {
 	return nil
 }
 
-// requestQuitFromTray asks the frontend to save open edits and then quit.
-// The timer makes sure a hidden or busy frontend cannot block quitting.
-func (s *AppService) requestQuitFromTray() {
-	if s.app != nil {
-		s.app.Event.Emit(quitRequestEvent, nil)
+// RequestQuit asks every window to save its open edits and then quits Prisma,
+// including while it lives in the background. The timer makes sure a hidden or
+// busy frontend cannot block quitting.
+func (s *AppService) RequestQuit() {
+	windows := s.windowList()
+	s.quitMu.Lock()
+	if s.quitStarted {
+		s.quitMu.Unlock()
+		return
 	}
-	time.AfterFunc(1500*time.Millisecond, s.quitNow)
+	s.quitStarted = true
+	s.quitPending = len(windows)
+	s.quitSeq++
+	s.quitSeen = make(map[string]bool, len(windows))
+	tokens := make([]string, len(windows))
+	for i := range windows {
+		tokens[i] = strconv.Itoa(s.quitSeq) + ":" + strconv.Itoa(i)
+		s.quitSeen[tokens[i]] = false
+	}
+	s.quitMu.Unlock()
+	if len(windows) == 0 {
+		s.quitNow()
+		return
+	}
+	for i, win := range windows {
+		win.DispatchWailsEvent(&application.CustomEvent{
+			Name:   quitRequestEvent,
+			Data:   map[string]string{"token": tokens[i]},
+			Sender: win.Name(),
+		})
+	}
+	time.AfterFunc(3000*time.Millisecond, s.quitNow)
 }
 
-// QuitApp quits Prisma, including while it lives in the background.
-func (s *AppService) QuitApp() {
-	s.quitNow()
+// QuitReady is called by a window after it has saved its open edits in
+// response to prisma:quit-request. Prisma exits once every window has answered.
+// The token identifies the request delivered to that window, so a repeated
+// call from one window cannot count for another.
+func (s *AppService) QuitReady(token string) {
+	s.quitMu.Lock()
+	seen, ok := s.quitSeen[token]
+	if !s.quitStarted || !ok || seen {
+		s.quitMu.Unlock()
+		return
+	}
+	s.quitSeen[token] = true
+	s.quitPending--
+	done := s.quitPending <= 0
+	s.quitMu.Unlock()
+	if done {
+		s.quitNow()
+	}
+}
+
+func (s *AppService) isQuitting() bool {
+	s.quitMu.Lock()
+	defer s.quitMu.Unlock()
+	return s.quitStarted
 }
 
 func (s *AppService) quitNow() {

@@ -84,6 +84,7 @@
   let dirty = false;
   let applying = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let saving: Promise<void> | null = null;
   let loadToken = 0;
 
   type FailedSave = { id: string; title: string; html: string };
@@ -178,27 +179,40 @@
   async function flushSave(): Promise<void> {
     clearTimeout(saveTimer);
     saveTimer = undefined;
+    // 進行中の保存があれば終わるまで待つ。終了やノートブック削除の前に
+    // 呼ばれたとき、保存が終わる前にファイルが動かないようにする。
+    while (saving) {
+      await saving;
+    }
     if (!dirty || !editor) return;
     const id = currentId;
     const t = title;
     const html = editor.getHTML();
     dirty = false;
     saveState = 'saving';
-    try {
-      const saved = await AppService.SaveMemo(libraryId, id, t, html);
-      if (!saved) return;
-      forgetFailedSave(id);
-      if (currentId === id) {
-        updatedAt = saved.updatedAt;
-        if (!dirty) saveState = 'saved';
-        onSaved(saved);
-      } else {
-        onSaved(saved);
+    const run = (async () => {
+      try {
+        const saved = await AppService.SaveMemo(libraryId, id, t, html);
+        if (!saved) return;
+        forgetFailedSave(id);
+        if (currentId === id) {
+          updatedAt = saved.updatedAt;
+          if (!dirty) saveState = 'saved';
+          onSaved(saved);
+        } else {
+          onSaved(saved);
+        }
+      } catch (err) {
+        if (currentId === id) dirty = true;
+        saveState = 'error';
+        rememberFailedSave({ id, title: t, html }, err);
       }
-    } catch (err) {
-      if (currentId === id) dirty = true;
-      saveState = 'error';
-      rememberFailedSave({ id, title: t, html }, err);
+    })();
+    saving = run;
+    try {
+      await run;
+    } finally {
+      if (saving === run) saving = null;
     }
   }
 
