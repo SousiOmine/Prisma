@@ -448,6 +448,129 @@ a {
   outline-offset: 2px;
 }
 
+/* 画像の大きさ変更（imageResize.ts）。画像の外側に枠とつまみを重ねる。 */
+.editor-content .tiptap .img-resize {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.7em 0;
+}
+
+.editor-content .tiptap .img-resize-wrap {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 10px;
+  line-height: 0;
+}
+
+.editor-content .tiptap .img-resize img {
+  margin: 0;
+}
+
+.editor-content .tiptap .img-resize.ProseMirror-selectednode .img-resize-wrap {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.editor-content .tiptap .img-resize-handle {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity 0.12s ease;
+}
+
+.editor-content .tiptap .img-resize:hover .img-resize-handle,
+.editor-content .tiptap .img-resize.ProseMirror-selectednode .img-resize-handle,
+.editor-content .tiptap .img-resize.is-resizing .img-resize-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='left'],
+.editor-content .tiptap .img-resize-handle[data-resize-handle='right'] {
+  top: 12px;
+  bottom: 12px;
+  width: 12px;
+  cursor: ew-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='left'] {
+  left: -4px;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='right'] {
+  right: -4px;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top'],
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom'] {
+  left: 12px;
+  right: 12px;
+  height: 12px;
+  cursor: ns-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top'] {
+  top: -4px;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom'] {
+  bottom: -4px;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-left'],
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-right'],
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-left'],
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-right'] {
+  width: 16px;
+  height: 16px;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-left'] {
+  top: -8px;
+  left: -8px;
+  cursor: nwse-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-right'] {
+  top: -8px;
+  right: -8px;
+  cursor: nesw-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-left'] {
+  bottom: -8px;
+  left: -8px;
+  cursor: nesw-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-right'] {
+  bottom: -8px;
+  right: -8px;
+  cursor: nwse-resize;
+}
+
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-left']::after,
+.editor-content .tiptap .img-resize-handle[data-resize-handle='top-right']::after,
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-left']::after,
+.editor-content .tiptap .img-resize-handle[data-resize-handle='bottom-right']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 9px;
+  height: 9px;
+  margin: auto;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
 .editor-content .tiptap .column-resize-handle {
   position: absolute;
   top: 0;

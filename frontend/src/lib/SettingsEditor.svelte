@@ -9,8 +9,8 @@
   const choices: { value: 'compress' | 'original'; label: string; desc: string }[] = [
     {
       value: 'compress',
-      label: '自動で圧縮する',
-      desc: '長辺1920pxに収まるように縮小し、JPEGやPNGなどに変換して保存し直します。アニメーションGIFとWebPはそのまま保存します。',
+      label: '自動で圧縮する（既定）',
+      desc: '長辺1920pxに収まるように縮小し、WebPなどに変換して保存し直します。アニメーションGIF・APNGとWebPはそのまま保存します。',
     },
     {
       value: 'original',
@@ -18,95 +18,63 @@
       desc: '画像を変換せず、そのまま保存します。',
     },
   ];
+
+  const current = $derived(choices.find((c) => c.value === value) ?? choices[0]);
 </script>
 
-<div class="group" role="group" aria-labelledby="image-quality-label">
-  <span class="group-label" id="image-quality-label">画像の添付</span>
-  <div class="options">
+<div class="field">
+  <label class="field-label" for="image-quality">画像の添付</label>
+  <select
+    id="image-quality"
+    class="select"
+    value={value}
+    onchange={(e) => onChange(e.currentTarget.value as 'compress' | 'original')}
+  >
     {#each choices as c (c.value)}
-      <button
-        class="option"
-        class:selected={value === c.value}
-        aria-pressed={value === c.value}
-        onclick={() => value !== c.value && onChange(c.value)}
-      >
-        <span class="dot" aria-hidden="true"></span>
-        <span class="text">
-          <span class="name">{c.label}</span>
-          <span class="desc">{c.desc}</span>
-        </span>
-      </button>
+      <option value={c.value}>{c.label}</option>
     {/each}
-  </div>
+  </select>
 </div>
+<p class="hint">{current.desc}</p>
 
 <style>
-  .group {
+  .field {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
   }
 
-  .group-label {
+  .field-label {
     font-size: 13.5px;
     color: var(--text);
   }
 
-  .options {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .option {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    text-align: left;
-    transition: background 0.1s ease, border-color 0.1s ease;
-  }
-
-  .option:hover {
-    background: var(--bg-hover);
-  }
-
-  .option.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  .dot {
-    flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-    margin-top: 2px;
-    border: 1.5px solid var(--border-strong);
-    border-radius: 50%;
-    background: var(--bg);
-  }
-
-  .option.selected .dot {
-    border: 5px solid var(--accent);
-  }
-
-  .text {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  .select {
     min-width: 0;
-  }
-
-  .name {
-    font-size: 13px;
+    max-width: 240px;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-field);
     color: var(--text);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
   }
 
-  .desc {
+  .hint {
+    margin: 10px 0 0;
     font-size: 12px;
-    line-height: 1.6;
-    color: var(--text-secondary);
+    line-height: 1.65;
+    color: var(--text-tertiary);
+  }
+
+  @media (max-width: 840px) {
+    .field {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
   }
 </style>

@@ -145,6 +145,7 @@
       element: editorEl,
       extensions: createEditorExtensions({
         resizableTables: true,
+        resizableImages: true,
         placeholder: 'ここに書き留める…',
       }),
       content: memo.bodyHtml || '',

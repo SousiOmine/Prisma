@@ -7,6 +7,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Image } from '@tiptap/extension-image';
 import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
+import { ResizableImage } from './imageResize';
 import { BlockIndent } from './indent';
 import { TableCellMenu } from './tableCellMenu';
 import { TableColumnResizeFix } from './tableResize';
@@ -18,12 +19,14 @@ export interface EditorExtensionsOptions {
    * これに合わせて付く。
    */
   resizableTables?: boolean;
+  /** 画像の端をドラッグして大きさを変えられるようにする。編集用だけ true。 */
+  resizableImages?: boolean;
   /** 本文が空のときに出す文言。省略するとプレースホルダーは出さない。 */
   placeholder?: string;
 }
 
 export function createEditorExtensions(options: EditorExtensionsOptions = {}): Extensions {
-  const { resizableTables = false, placeholder } = options;
+  const { resizableTables = false, resizableImages = false, placeholder } = options;
   const extensions: Extensions = [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -36,7 +39,11 @@ export function createEditorExtensions(options: EditorExtensionsOptions = {}): E
   ];
   if (resizableTables) extensions.push(TableColumnResizeFix);
   // data:image/ の貼り付け画像も受け入れ、添付へ移せるようにする。
-  extensions.push(Image.configure({ allowBase64: true }));
+  extensions.push(
+    resizableImages
+      ? ResizableImage.configure({ allowBase64: true })
+      : Image.configure({ allowBase64: true }),
+  );
   if (resizableTables) extensions.push(TableCellMenu);
   if (placeholder) extensions.push(Placeholder.configure({ placeholder }));
   return extensions;
