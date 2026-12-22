@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"errors"
 	"runtime"
 	"strconv"
@@ -301,6 +302,12 @@ func (s *AppService) SetAppearance(theme, accent string) (core.Appearance, error
 	return s.core.SetAppearance(theme, accent)
 }
 
+// SetImageQuality stores whether images attached in the editor are compressed
+// or kept as they are.
+func (s *AppService) SetImageQuality(quality string) (core.EditorSettings, error) {
+	return s.core.SetImageQuality(quality)
+}
+
 // SafeArea returns the system-bar insets of the web view as JSON in device
 // pixels: {"top":..,"bottom":..,"left":..,"right":..}. It is empty on
 // platforms without such insets.
@@ -435,6 +442,21 @@ func (s *AppService) GetMemo(libraryID, memoID string) (*core.MemoDetail, error)
 // CreateMemo creates an empty memo in a notebook ("" for unfiled).
 func (s *AppService) CreateMemo(libraryID, notebookID string) (*core.MemoDetail, error) {
 	return s.core.CreateMemo(libraryID, notebookID)
+}
+
+// AddMemoImage stores an image pasted, dropped or picked in the editor in the
+// library's attachment folder. base64Data is the file content in standard
+// base64 without the "data:" prefix. It returns the relative src to insert
+// into the memo.
+func (s *AppService) AddMemoImage(libraryID, memoID, base64Data string) (*core.Attachment, error) {
+	if base64.StdEncoding.DecodedLen(len(base64Data)) > core.MaxMemoImageBytes+3 {
+		return nil, errors.New("画像が大きすぎます（20MBまで）")
+	}
+	data, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return nil, errors.New("画像データを読み取れませんでした")
+	}
+	return s.core.AddMemoImage(libraryID, memoID, data)
 }
 
 // DuplicateMemo creates a copy of a memo in the same notebook.

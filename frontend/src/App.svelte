@@ -60,6 +60,8 @@
   let renameBusy = $state(false);
 
   let appearance = $state<Appearance>({ theme: 'system', accent: '#d64050' });
+  let imageQuality = $state<'compress' | 'original'>('compress');
+  let imageQualitySeq = 0;
   let settingsOpen = $state(false);
   let version = $state('');
   let narrow = $state(false);
@@ -278,6 +280,8 @@
     try {
       appState = await AppService.GetState();
       if (appState.appearance) appearance = appState.appearance;
+      if (appState.editor?.imageQuality === 'original') imageQuality = 'original';
+      else imageQuality = 'compress';
       const libs = appState.libraries ?? [];
       if (libs.length) {
         const saved = localStorage.getItem('prisma.lastLibrary') ?? '';
@@ -738,6 +742,21 @@
     }
   }
 
+  async function changeImageQuality(next: 'compress' | 'original') {
+    const seq = ++imageQualitySeq;
+    const prev = imageQuality;
+    imageQuality = next;
+    try {
+      const saved = await AppService.SetImageQuality(next);
+      if (seq === imageQualitySeq && saved) {
+        imageQuality = saved.imageQuality === 'original' ? 'original' : 'compress';
+      }
+    } catch (err) {
+      if (seq === imageQualitySeq) imageQuality = prev;
+      showToast(errorMessage(err));
+    }
+  }
+
   async function closeMobileEditor() {
     await editorRef?.flush?.();
     memoSeq.invalidate();
@@ -1186,6 +1205,7 @@
         memo={currentMemo}
         libraryId={activeLibraryId}
         {narrow}
+        {imageQuality}
         {focusTitleToken}
         onSaved={handleSaved}
         onError={showToast}
@@ -1207,6 +1227,7 @@
     <SettingsDialog
       bind:this={settingsRef}
       {appearance}
+      {imageQuality}
       configDir={appState.configDir}
       dataDir={appState.dataDir}
       {version}
@@ -1216,6 +1237,7 @@
       android={platform === 'android'}
       updateBusy={updates.restarting}
       onChange={changeAppearance}
+      onImageQualityChange={(next) => void changeImageQuality(next)}
       onQuit={requestQuit}
       onCheckUpdate={() => void updates.checkManually()}
       onRestartUpdate={() => void updates.restart()}

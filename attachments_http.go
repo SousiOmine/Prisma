@@ -23,6 +23,8 @@ func withAttachments(c *core.Core, next http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			// 添付は利用者が持ち込むバイト列なので、種類をブラウザに推測させない。
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 			http.ServeFile(w, r, p)
 			return
 		}

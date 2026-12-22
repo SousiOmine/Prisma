@@ -35,7 +35,8 @@ export function createEditorExtensions(options: EditorExtensionsOptions = {}): E
     TableKit.configure({ table: { resizable: resizableTables } }),
   ];
   if (resizableTables) extensions.push(TableColumnResizeFix);
-  extensions.push(Image.configure({}));
+  // data:image/ の貼り付け画像も受け入れ、添付へ移せるようにする。
+  extensions.push(Image.configure({ allowBase64: true }));
   if (resizableTables) extensions.push(TableCellMenu);
   if (placeholder) extensions.push(Placeholder.configure({ placeholder }));
   return extensions;

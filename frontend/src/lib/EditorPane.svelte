@@ -7,6 +7,7 @@
     ChevronLeft,
     Code,
     Heading2,
+    ImagePlus,
     IndentDecrease,
     IndentIncrease,
     Italic,
@@ -27,19 +28,41 @@
   import { errorMessage, formatFullDate } from './format';
   import { currentBlockIndent } from './indent';
   import { createEditorExtensions } from './editorExtensions';
+  import { MAX_SOURCE_IMAGE_BYTES, compressImage } from './imageCompress';
+  import {
+    IMAGE_ACCEPT,
+    MAX_IMAGE_BYTES,
+    UNSUPPORTED_IMAGE_MESSAGE,
+    clipboardImageFiles,
+    fileToBase64,
+    isSupportedImageType,
+    selectImageFiles,
+  } from './imageAttach';
+  import type { EditorView } from '@tiptap/pm/view';
   import './editorShared.css';
 
   interface Props {
     memo: MemoDetail;
     libraryId: string;
     narrow?: boolean;
+    /** 「圧縮する」なら添付時に画像を縮小して WebP へ変換する。 */
+    imageQuality?: 'compress' | 'original';
     focusTitleToken?: number;
     onSaved: (d: MemoDetail) => void;
     onError: (msg: string) => void;
     onBack?: () => void;
   }
 
-  let { memo, libraryId, narrow = false, focusTitleToken = 0, onSaved, onError, onBack }: Props = $props();
+  let {
+    memo,
+    libraryId,
+    narrow = false,
+    imageQuality = 'compress',
+    focusTitleToken = 0,
+    onSaved,
+    onError,
+    onBack,
+  }: Props = $props();
 
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const mod = isMac ? '⌘' : 'Ctrl+';
@@ -48,8 +71,16 @@
   let updatedAt = $state('');
   let titleEl = $state<HTMLInputElement | undefined>(undefined);
   let editorEl: HTMLDivElement;
+  let imageInput = $state<HTMLInputElement | undefined>(undefined);
   let editor = $state.raw<Editor | null>(null);
   let saveState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  // アップロード中の画像の枚数。0 より大きい間は見出しに「画像を追加中…」を出す。
+  let imageBusy = $state(0);
+  // 本文に一時的に入っている blob: / data: の画像を添付へ移す処理。
+  const pendingImageSrcs = new Set<string>();
+  // 変換に失敗した src。編集中のたびに同じ画像を何度も試さない。
+  const failedInlineSrcs = new Set<string>();
+  const imageJobs = new Set<Promise<void>>();
 
   let marks = $state({
     bold: false,
@@ -73,7 +104,9 @@
   let cellMenu = $state<{ left: number; top: number } | null>(null);
 
   const saveText = $derived(
-    saveState === 'saving'
+    imageBusy > 0
+      ? '画像を追加中…'
+      : saveState === 'saving'
       ? '保存中…'
       : saveState === 'saved'
         ? '保存しました'
@@ -90,6 +123,8 @@
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | null = null;
   let loadToken = 0;
+  // ファイル選択を開いた時点のカーソル位置。画像はここに挿入する。
+  let imagePickPos = 0;
 
   type FailedSave = { id: string; title: string; html: string };
   // 保存に失敗した内容を覚えておき、間隔を伸ばしながら自動で再試行する。
@@ -113,8 +148,15 @@
         placeholder: 'ここに書き留める…',
       }),
       content: memo.bodyHtml || '',
+      editorProps: {
+        handlePaste: (_view, event) => onEditorPaste(event),
+        handleDrop: (view, event, _slice, moved) => onEditorDrop(view, event, moved),
+      },
       onUpdate: () => {
-        if (!applying) markDirty();
+        if (!applying) {
+          scanInlineImages();
+          markDirty();
+        }
       },
       onTransaction: () => {
         if (!editorComposing) refreshToolbar();
@@ -128,7 +170,7 @@
 
     return () => {
       clearTimeout(saveTimer);
-      void flushSave();
+      const pending = flushSave();
       destroyed = true;
       clearTimeout(retryTimer);
       failedSaves.clear();
@@ -140,8 +182,9 @@
       editorEl.removeEventListener('focusout', onEditorFocusOut);
       editorComposing = false;
       titleComposing = false;
-      e.destroy();
       editor = null;
+      // 保存と画像の変換が終わってから編集器を壊す。
+      void pending.finally(() => e.destroy());
     };
   });
 
@@ -191,6 +234,8 @@
   }
 
   async function flushSave(): Promise<void> {
+    // 破棄やメモ切替のあとでも保存できるよう、編集器は呼び出した時点のものを覚えておく。
+    const ed = editor;
     clearTimeout(saveTimer);
     saveTimer = undefined;
     // 進行中の保存があれば終わるまで待つ。終了やノートブック削除の前に
@@ -198,10 +243,13 @@
     while (saving) {
       await saving;
     }
-    if (!dirty || !editor) return;
+    // blob: / data: の画像や貼り付け中の画像があれば、終わるのを待ってから本文を保存する。
+    // 待つものが無いときは待たずに進める（破棄直前の同期呼び出しでも保存するため）。
+    if (imageJobs.size > 0) await waitForImageJobs();
+    if (!dirty || !ed) return;
     const id = currentId;
     const t = title;
-    const html = editor.getHTML();
+    const html = ed.getHTML();
     dirty = false;
     saveState = 'saving';
     const run = (async () => {
@@ -309,6 +357,216 @@
 
   function insertTable() {
     editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  }
+
+  // クリップボードの画像を貼り付ける。文章が一緒に入っているときは通常の貼り付けに任せる。
+  function onEditorPaste(event: ClipboardEvent): boolean {
+    const ed = editor;
+    if (!ed) return false;
+    const { files, unsupported } = clipboardImageFiles(event.clipboardData);
+    if (files.length === 0) {
+      if (unsupported.length > 0) {
+        onError(UNSUPPORTED_IMAGE_MESSAGE);
+        return true;
+      }
+      return false;
+    }
+    event.preventDefault();
+    // 選択範囲の削除は待たずに今すぐ行う。待つ間の入力まで消さないため。
+    const { from, to } = ed.state.selection;
+    if (to > from) ed.chain().deleteRange({ from, to }).run();
+    void insertImageFiles(files, from);
+    return true;
+  }
+
+  // 画像ファイルをエディタへドロップしたとき、落とした位置に挿入する。
+  function onEditorDrop(view: EditorView, event: DragEvent, moved: boolean): boolean {
+    if (moved || !event.dataTransfer) return false;
+    const dt = event.dataTransfer;
+    const all = Array.from(dt.files);
+    if (all.length === 0) return false;
+    // ファイルを落としたら、WebView がそのファイルへ移動しないよう必ず止める。
+    event.preventDefault();
+    const files = selectImageFiles(all);
+    if (files.length === 0) {
+      if (all.some((f) => f.type === '' || f.type.toLowerCase().startsWith('image/'))) {
+        onError(UNSUPPORTED_IMAGE_MESSAGE);
+      }
+      return true;
+    }
+    const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? view.state.selection.from;
+    void insertImageFiles(files, at);
+    return true;
+  }
+
+  function openImagePicker() {
+    const ed = editor;
+    if (!ed || !imageInput) return;
+    imagePickPos = ed.state.selection.from;
+    imageInput.click();
+  }
+
+  function onImageInputChange() {
+    const input = imageInput;
+    if (!input?.files) return;
+    const all = Array.from(input.files);
+    input.value = '';
+    const files = selectImageFiles(all);
+    if (files.length < all.length) onError(UNSUPPORTED_IMAGE_MESSAGE);
+    if (files.length > 0) void insertImageFiles(files, imagePickPos);
+  }
+
+  // 設定に応じて画像を圧縮してから保存する。元の画質を選んでいるときはそのまま。
+  async function prepareImageBlob(blob: Blob): Promise<Blob> {
+    if (imageQuality !== 'compress') return blob;
+    if (blob.size > MAX_SOURCE_IMAGE_BYTES) throw new Error('画像が大きすぎます（100MBまで）');
+    return compressImage(blob);
+  }
+
+  // 画像を添付フォルダへ保存し、終わったものから順にエディタへ挿入する。
+  // 圧縮と保存の間も imageJobs に入れて、メモ切替や終了の保存が待てるようにする。
+  function insertImageFiles(files: File[], pos: number, endPos: number = pos): Promise<void> {
+    const memoId = currentId;
+    const job = (async () => {
+      if (!editor) return;
+      imageBusy++;
+      try {
+        const nodes: Array<{ type: 'image'; attrs: { src: string; alt: string } }> = [];
+        for (const file of files) {
+          // 保存中に別のメモへ移ったら、残りは挿入しない。
+          if (currentId !== memoId) return;
+          const label = file.name && file.name !== 'image.png' ? file.name : '画像';
+          let prepared: Blob;
+          try {
+            prepared = await prepareImageBlob(file);
+          } catch (err) {
+            onError(errorMessage(err));
+            continue;
+          }
+          if (prepared.size > MAX_IMAGE_BYTES) {
+            onError(`${label}は大きすぎます（20MBまで）`);
+            continue;
+          }
+          let data: string;
+          try {
+            data = await fileToBase64(prepared);
+          } catch (err) {
+            onError(errorMessage(err));
+            continue;
+          }
+          try {
+            const att = await AppService.AddMemoImage(libraryId, memoId, data);
+            if (att) nodes.push({ type: 'image', attrs: { src: att.src, alt: label } });
+          } catch (err) {
+            onError(errorMessage(err));
+          }
+        }
+        if (nodes.length === 0 || currentId !== memoId) return;
+        const cur = editor;
+        if (!cur) return;
+        const size = cur.state.doc.content.size;
+        const from = Math.max(0, Math.min(pos, size));
+        const to = Math.max(from, Math.min(endPos, size));
+        if (to > from) cur.chain().focus().deleteRange({ from, to }).run();
+        cur.chain().focus().insertContentAt(from, nodes).run();
+      } finally {
+        imageBusy--;
+      }
+    })();
+    imageJobs.add(job);
+    void job.finally(() => imageJobs.delete(job));
+    return job;
+  }
+
+  // WebKitGTK の貼り付けイベントは clipboardData が空で、OS の貼り付けが
+  // <img src="blob:…"> を直接本文へ入れる。本文に一時的に入った blob: と
+  // data:image/ の画像を添付フォルダへ保存し、相対パスの src に置き換える。
+  function scanInlineImages() {
+    if (!editor) return;
+    const found = new Set<string>();
+    for (const el of editorEl.querySelectorAll('img[src^="blob:"], img[src^="data:image/"]')) {
+      const src = el.getAttribute('src') ?? '';
+      if (isInlineImageSrc(src) && !pendingImageSrcs.has(src) && !failedInlineSrcs.has(src)) found.add(src);
+    }
+    for (const src of found) void storeInlineImage(src);
+  }
+
+  function isInlineImageSrc(src: string): boolean {
+    if (src.startsWith('blob:')) return true;
+    const m = /^data:([^;,]+)[;,]/.exec(src);
+    return !!m && isSupportedImageType(m[1]);
+  }
+
+  async function inlineImageBlob(src: string): Promise<Blob> {
+    const res = await fetch(src);
+    if (!res.ok) throw new Error('画像を読み込めませんでした');
+    return res.blob();
+  }
+
+  function storeInlineImage(src: string): Promise<void> {
+    pendingImageSrcs.add(src);
+    imageBusy++;
+    const memoId = currentId;
+    const job = (async () => {
+      try {
+        const blob = await inlineImageBlob(src);
+        const prepared = await prepareImageBlob(blob);
+        if (prepared.size > MAX_IMAGE_BYTES) throw new Error('画像が大きすぎます（20MBまで）');
+        const data = await fileToBase64(prepared);
+        const att = await AppService.AddMemoImage(libraryId, memoId, data);
+        if (!att || currentId !== memoId) return;
+        replaceImageSrc(src, att.src);
+      } catch (err) {
+        onError(errorMessage(err));
+        failedInlineSrcs.add(src);
+        // blob: は保存しても意味がないので取り除く。data: は自己完結なので残す。
+        if (currentId === memoId && src.startsWith('blob:')) removeImageBySrc(src);
+      } finally {
+        pendingImageSrcs.delete(src);
+        imageBusy--;
+      }
+    })();
+    imageJobs.add(job);
+    void job.finally(() => imageJobs.delete(job));
+    return job;
+  }
+
+  async function waitForImageJobs(): Promise<void> {
+    while (imageJobs.size > 0) {
+      await Promise.allSettled([...imageJobs]);
+    }
+  }
+
+  function replaceImageSrc(from: string, to: string) {
+    const ed = editor;
+    if (!ed || from === to) return;
+    const tr = ed.state.tr;
+    let changed = false;
+    ed.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image' && node.attrs.src === from) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: to });
+        changed = true;
+      }
+    });
+    if (changed) {
+      // 添付への置き換えは利用者の編集ではないので、Undo の対象にしない。
+      tr.setMeta('addToHistory', false);
+      ed.view.dispatch(tr);
+    }
+  }
+
+  function removeImageBySrc(src: string) {
+    const ed = editor;
+    if (!ed) return;
+    const targets: Array<{ pos: number; size: number }> = [];
+    ed.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image' && node.attrs.src === src) targets.push({ pos, size: node.nodeSize });
+    });
+    if (targets.length === 0) return;
+    const tr = ed.state.tr;
+    for (const t of targets.reverse()) tr.delete(t.pos, t.pos + t.size);
+    tr.setMeta('addToHistory', false);
+    ed.view.dispatch(tr);
   }
 
   // 書式ツールバーのボタン。並び順と区切り線の位置はこの配列だけで決める。
@@ -465,6 +723,13 @@
       title: '表を挿入',
       pressed: marks.table,
       run: insertTable,
+    },
+    {
+      kind: 'button',
+      icon: ImagePlus,
+      label: '画像を挿入',
+      title: '画像を挿入',
+      run: openImagePicker,
     },
   ]);
 
@@ -631,7 +896,7 @@
 
   /** True while local edits are waiting to be saved. */
   export function isDirty(): boolean {
-    return dirty || editorComposing || titleComposing;
+    return dirty || editorComposing || titleComposing || imageBusy > 0;
   }
 
   /**
@@ -639,7 +904,7 @@
    * while the editor is dirty nothing is replaced.
    */
   export function applyExternal(next: MemoDetail): boolean {
-    if (dirty || editorComposing || titleComposing || !editor || next.id !== currentId) return false;
+    if (dirty || editorComposing || titleComposing || imageBusy > 0 || !editor || next.id !== currentId) return false;
     title = next.title ?? '';
     updatedAt = next.updatedAt;
     saveState = 'idle';
@@ -688,6 +953,16 @@
       <div class="editor-content" bind:this={editorEl}></div>
     </div>
   </div>
+
+  <input
+    bind:this={imageInput}
+    class="image-input"
+    type="file"
+    accept={IMAGE_ACCEPT}
+    multiple
+    tabindex="-1"
+    onchange={onImageInputChange}
+  />
 
   <div class="toolbar" role="toolbar" aria-label="書式">
     {#each toolbarItems as item, index (item.kind === 'separator' ? `sep-${index}` : item.label)}
@@ -741,6 +1016,21 @@
 
   .meta-save.error {
     color: var(--accent-ink);
+  }
+
+  /* display: none にするとファイル選択を開けない環境があるため、見えない位置に置く。 */
+  .image-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .toolbar {

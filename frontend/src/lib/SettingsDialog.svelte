@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ArrowLeft, ChevronRight, Globe, Monitor, Palette, Power, X } from '@lucide/svelte';
+  import { ArrowLeft, ChevronRight, Globe, Monitor, Palette, Power, SquarePen, X } from '@lucide/svelte';
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { WebClipSettings } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import type { AutostartStatus, UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
@@ -9,11 +9,13 @@
   import Modal from './Modal.svelte';
   import SettingsAppearance from './SettingsAppearance.svelte';
   import SettingsDevice, { type AndroidCheckState } from './SettingsDevice.svelte';
+  import SettingsEditor from './SettingsEditor.svelte';
   import SettingsStartup from './SettingsStartup.svelte';
   import SettingsWebClip from './SettingsWebClip.svelte';
 
   interface Props {
     appearance: AppearanceValue;
+    imageQuality: 'compress' | 'original';
     configDir: string;
     dataDir: string;
     version: string;
@@ -23,6 +25,7 @@
     android?: boolean;
     updateBusy: boolean;
     onChange: (next: AppearanceValue) => void;
+    onImageQualityChange: (next: 'compress' | 'original') => void;
     onQuit: () => void;
     onCheckUpdate: () => void;
     onRestartUpdate: () => void;
@@ -31,6 +34,7 @@
 
   let {
     appearance,
+    imageQuality,
     configDir,
     dataDir,
     version,
@@ -40,16 +44,18 @@
     android = false,
     updateBusy,
     onChange,
+    onImageQualityChange,
     onQuit,
     onCheckUpdate,
     onRestartUpdate,
     onClose,
   }: Props = $props();
 
-  type CategoryId = 'appearance' | 'webclip' | 'startup' | 'device';
+  type CategoryId = 'appearance' | 'editor' | 'webclip' | 'startup' | 'device';
 
   const categories: { id: CategoryId; label: string; icon: typeof Palette }[] = [
     { id: 'appearance', label: '外観', icon: Palette },
+    { id: 'editor', label: 'エディタの動作', icon: SquarePen },
     { id: 'webclip', label: 'ウェブクリップ', icon: Globe },
     { id: 'startup', label: '起動', icon: Power },
     { id: 'device', label: 'この端末', icon: Monitor },
@@ -257,6 +263,8 @@
 
         {#if category === 'appearance'}
           <SettingsAppearance {appearance} {onChange} />
+        {:else if category === 'editor'}
+          <SettingsEditor value={imageQuality} onChange={onImageQualityChange} />
         {:else if category === 'webclip'}
           <SettingsWebClip
             {webClip}

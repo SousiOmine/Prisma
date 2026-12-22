@@ -46,12 +46,19 @@ type WebClip struct {
 	NotebookID string         `json:"notebookId,omitempty"`
 }
 
+// Editor holds this device's editor behaviour. ImageQuality is "compress"
+// (the default when empty) or "original".
+type Editor struct {
+	ImageQuality string `json:"imageQuality,omitempty"`
+}
+
 // Settings is the content of the device settings file.
 type Settings struct {
 	Version    int          `json:"version"`
 	Libraries  []LibraryRef `json:"libraries"`
 	Appearance Appearance   `json:"appearance"`
 	WebClip    WebClip      `json:"webClip"`
+	Editor     Editor       `json:"editor"`
 	// Autostart is the login autostart preference. Nil means the default,
 	// which is on, so settings files written before this field keep working.
 	Autostart *bool `json:"autostart,omitempty"`

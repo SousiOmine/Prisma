@@ -328,3 +328,62 @@ func TestAppearanceSettings(t *testing.T) {
 		t.Fatalf("reopened appearance = %+v, want %+v", a, got)
 	}
 }
+
+func TestImageQualitySetting(t *testing.T) {
+	c := newTestCore(t)
+	if e := c.State().Editor; e.ImageQuality != ImageQualityCompress {
+		t.Fatalf("default editor settings = %+v", e)
+	}
+	got, err := c.SetImageQuality(ImageQualityOriginal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ImageQuality != ImageQualityOriginal {
+		t.Fatalf("set editor settings = %+v", got)
+	}
+	if e := c.State().Editor; e != got {
+		t.Fatalf("state editor settings = %+v, want %+v", e, got)
+	}
+	if _, err := c.SetImageQuality("tiny"); err == nil {
+		t.Fatal("invalid image quality was accepted")
+	}
+	c.Close()
+	again, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if e := again.State().Editor; e != got {
+		t.Fatalf("reopened editor settings = %+v, want %+v", e, got)
+	}
+}
+
+func TestSaveMemoReturnsSameBodyAsGetMemo(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.CreateMemo(lib.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `<img src="../.prisma/attachments/x.png" alt="x"><p>本文</p>`
+	saved, err := c.SaveMemo(lib.ID, m.ID, "題名", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.GetMemo(lib.ID, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.BodyHTML != got.BodyHTML {
+		t.Fatalf("SaveMemo body = %q, GetMemo body = %q", saved.BodyHTML, got.BodyHTML)
+	}
+	if saved.UpdatedAt != got.UpdatedAt {
+		t.Fatalf("SaveMemo updatedAt = %q, GetMemo updatedAt = %q", saved.UpdatedAt, got.UpdatedAt)
+	}
+}

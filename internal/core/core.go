@@ -24,11 +24,12 @@ import (
 
 // State is what the frontend needs to draw the library picker at startup.
 type State struct {
-	Libraries            []LibraryInfo `json:"libraries"`
-	ConfigDir            string        `json:"configDir"`
-	DataDir              string        `json:"dataDir"`
-	DefaultLibraryParent string        `json:"defaultLibraryParent"`
-	Appearance           Appearance    `json:"appearance"`
+	Libraries            []LibraryInfo  `json:"libraries"`
+	ConfigDir            string         `json:"configDir"`
+	DataDir              string         `json:"dataDir"`
+	DefaultLibraryParent string         `json:"defaultLibraryParent"`
+	Appearance           Appearance     `json:"appearance"`
+	Editor               EditorSettings `json:"editor"`
 }
 
 // Appearance is the device-local look: theme (system, light or dark) and the
@@ -43,6 +44,34 @@ const (
 	DefaultTheme  = "system"
 	DefaultAccent = "#d64050"
 )
+
+// EditorSettings holds this device's editor behaviour. ImageQuality is
+// ImageQualityCompress (the default) or ImageQualityOriginal.
+type EditorSettings struct {
+	ImageQuality string `json:"imageQuality"`
+}
+
+// Values for EditorSettings.ImageQuality.
+const (
+	ImageQualityCompress = "compress"
+	ImageQualityOriginal = "original"
+)
+
+// normalizeEditor fills defaults and rejects unknown image quality choices.
+func normalizeEditor(e device.Editor) (device.Editor, error) {
+	switch e.ImageQuality {
+	case "":
+		e.ImageQuality = ImageQualityCompress
+	case ImageQualityCompress, ImageQualityOriginal:
+	default:
+		return e, errors.New("画像の扱いが不正です")
+	}
+	return e, nil
+}
+
+func editorSettingsFrom(e device.Editor) EditorSettings {
+	return EditorSettings{ImageQuality: e.ImageQuality}
+}
 
 var accentPattern = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
@@ -260,6 +289,11 @@ func New() (*Core, error) {
 	} else {
 		dev.Settings.Appearance = device.Appearance{Theme: DefaultTheme, Accent: DefaultAccent}
 	}
+	if e, err := normalizeEditor(dev.Settings.Editor); err == nil {
+		dev.Settings.Editor = e
+	} else {
+		dev.Settings.Editor = device.Editor{ImageQuality: ImageQualityCompress}
+	}
 	return &Core{dev: dev, open: make(map[string]*openedLibrary)}, nil
 }
 
@@ -320,6 +354,7 @@ func (c *Core) stateLocked() State {
 		DataDir:              c.dev.DataDir,
 		DefaultLibraryParent: DefaultLibraryParent(),
 		Appearance:           appearanceFrom(c.dev.Settings.Appearance),
+		Editor:               editorSettingsFrom(c.dev.Settings.Editor),
 	}
 	c.forEachLibraryLocked(func(folder string, lib *vault.Library) bool {
 		info := LibraryInfo{Path: folder}
@@ -511,6 +546,25 @@ func (c *Core) SetAppearance(theme, accent string) (Appearance, error) {
 		return Appearance{}, err
 	}
 	return appearanceFrom(a), nil
+}
+
+// SetImageQuality stores whether images attached in the editor are compressed
+// or kept as they are.
+func (c *Core) SetImageQuality(quality string) (EditorSettings, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return EditorSettings{}, err
+	}
+	e, err := normalizeEditor(device.Editor{ImageQuality: quality})
+	if err != nil {
+		return EditorSettings{}, err
+	}
+	c.dev.Settings.Editor = e
+	if err := c.dev.Save(); err != nil {
+		return EditorSettings{}, err
+	}
+	return editorSettingsFrom(e), nil
 }
 
 // OpenLibrary makes sure a library's index is open and returns its info.
@@ -940,6 +994,12 @@ func (c *Core) SaveMemo(libraryID, memoID, title, bodyHTML string) (*MemoDetail,
 	stat, err := op.lib.WriteMemo(row.RelPath, doc)
 	if err != nil {
 		return nil, err
+	}
+	// 読み直したときの HTML に揃える。Decode は HTML を描き直すので、<img> が
+	// <img/> になるなど、保存直後の値とファイルから読んだ値が食い違うと、
+	// 編集画面が自分の保存を外部からの変更と取り違える。
+	if normalized, nerr := memo.Decode(memo.Encode(doc)); nerr == nil {
+		doc.BodyHTML = normalized.BodyHTML
 	}
 	applyDocToRow(row, doc, stat)
 	if err := op.store.UpsertMemo(*row); err != nil {

@@ -77,6 +77,57 @@ func TestTouchMemoUpdatesOnlyTimestamp(t *testing.T) {
 	}
 }
 
+func TestAddMemoImageStoresByDetectedType(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	memo, err := c.CreateMemo(lib.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
+	att, err := c.AddMemoImage(lib.ID, memo.ID, png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(png)
+	wantName := hex.EncodeToString(sum[:]) + ".png"
+	if att.Name != wantName || att.Src != ".prisma/attachments/"+wantName {
+		t.Fatalf("png attachment = %+v", att)
+	}
+	if b, err := os.ReadFile(att.Path); err != nil || string(b) != string(png) {
+		t.Fatalf("saved png = %q, %v", b, err)
+	}
+
+	jpg := append([]byte{0xff, 0xd8, 0xff}, make([]byte, 32)...)
+	jpgAtt, err := c.AddMemoImage(lib.ID, memo.ID, jpg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Ext(jpgAtt.Name) != ".jpg" {
+		t.Fatalf("jpeg attachment = %+v", jpgAtt)
+	}
+
+	for name, data := range map[string][]byte{
+		"空":     nil,
+		"非画像":   []byte("plain text data"),
+		"大きすぎる": make([]byte, MaxMemoImageBytes+1),
+	} {
+		if _, err := c.AddMemoImage(lib.ID, memo.ID, data); err == nil {
+			t.Fatalf("%s のデータを受け付けた", name)
+		}
+	}
+	if _, err := c.AddMemoImage(lib.ID, "missing-memo", png); err == nil {
+		t.Fatal("存在しないメモに画像を追加できた")
+	}
+}
+
 func TestAddMemoAttachmentReturnsRelativeSrc(t *testing.T) {
 	c := newTestCore(t)
 	lib, err := c.CreateLibrary("メモ")

@@ -1,6 +1,9 @@
 package core
 
 import (
+	"errors"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/SousiOmine/Prisma/internal/vault"
@@ -67,4 +70,45 @@ func (c *Core) AddMemoAttachment(libraryID, memoID string, data []byte, ext stri
 	}
 	src := attachmentSrcFor(vault.NotebookRelOf(row.RelPath), name)
 	return &Attachment{Name: name, Src: src, Path: op.lib.AttachmentPath(name)}, nil
+}
+
+// MaxMemoImageBytes is the largest image the editor accepts when an image is
+// pasted, dropped or picked from a file. The frontend checks the same limit
+// before sending the file.
+const MaxMemoImageBytes = 20 << 20
+
+// AddMemoImage stores an image in the library's attachment folder and returns
+// the relative src to write into an img element in the memo. The content must
+// be a PNG, JPEG, GIF, WebP or BMP image; the extension follows the detected
+// type, not the caller's file name.
+func (c *Core) AddMemoImage(libraryID, memoID string, data []byte) (*Attachment, error) {
+	if len(data) == 0 {
+		return nil, errors.New("画像が空です")
+	}
+	if len(data) > MaxMemoImageBytes {
+		return nil, errors.New("画像が大きすぎます（20MBまで）")
+	}
+	ext, ok := memoImageExt(http.DetectContentType(data))
+	if !ok {
+		return nil, errors.New("画像ファイルではありません")
+	}
+	return c.AddMemoAttachment(libraryID, memoID, data, ext)
+}
+
+// memoImageExt maps the media type detected from the image bytes to the
+// attachment file extension. Formats that the editor cannot show are refused.
+func memoImageExt(contentType string) (string, bool) {
+	switch strings.Split(contentType, ";")[0] {
+	case "image/png":
+		return "png", true
+	case "image/jpeg":
+		return "jpg", true
+	case "image/gif":
+		return "gif", true
+	case "image/webp":
+		return "webp", true
+	case "image/bmp":
+		return "bmp", true
+	}
+	return "", false
 }
