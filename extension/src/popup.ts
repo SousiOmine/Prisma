@@ -13,6 +13,7 @@ import {
   storageGet,
   storageSet,
   syncBadge,
+  type ClipPayload,
   type Destination,
 } from './shared';
 
@@ -31,6 +32,10 @@ let server: { port: number; version: string } | null = null;
 let token = '';
 let destination: Destination | null = null;
 let busy = false;
+let saved = false;
+// 保存画面を出したあとに届いた古い確認結果で表示を上書きしないための番号。
+let statusSeq = 0;
+let payloadPromise: Promise<ClipPayload | null> | null = null;
 
 function show(view: View) {
   for (const v of ['loading', 'connect', 'save', 'done'] as View[]) {
@@ -97,9 +102,66 @@ async function enterSaveView(port: number) {
   }
   destination = status.data.destination as Destination;
   el('save-dest').textContent = destinationText(destination);
+  await storageSet({ destination });
   show('save');
   await updateQueuedPill();
   await flushQueued();
+}
+
+async function checkServerForConnect(cachedPort?: number) {
+  const seq = ++statusSeq;
+  const found = await findServer(cachedPort);
+  if (seq !== statusSeq || token || busy) return;
+  if (!found) {
+    setNote('connect-note', 'Prismaを起動してから「Prismaと接続」を押してください。');
+    return;
+  }
+  server = found;
+  await storageSet({ port: found.port });
+}
+
+// 保存先と接続状態は、保存画面を出してから裏で確かめる。応答を待たずに
+// 「このページを保存」を押せるようにするため。
+async function refreshSaveState(cachedPort?: number) {
+  const seq = ++statusSeq;
+  const found = await findServer(cachedPort);
+  if (saved) return;
+  if (!found) {
+    if (seq === statusSeq && !busy) {
+      el('save-dest').textContent = '';
+      el<HTMLButtonElement>('save-btn').textContent = '保存待ちにする';
+      setNote('save-note', 'Prismaが起動していません。保存は「保存待ち」に入り、Prismaを起動すると自動で保存されます。');
+    }
+    return;
+  }
+  server = found;
+  await storageSet({ port: found.port });
+  if (seq !== statusSeq) {
+    // 画面は新しい操作に任せ、保存待ちの送信だけは続ける。
+    void flushQueued();
+    return;
+  }
+  const status = await api(found.port, '/v1/status', token);
+  if (seq !== statusSeq || saved) return;
+  if (status.ok) {
+    destination = status.data.destination as Destination;
+    el('save-dest').textContent = destinationText(destination);
+    await storageSet({ destination });
+    if (seq !== statusSeq || saved) return;
+    if (!busy) {
+      el<HTMLButtonElement>('save-btn').textContent = 'このページを保存';
+      setNote('save-note', '');
+      show('save');
+    }
+    void updateQueuedPill();
+    void flushQueued();
+    return;
+  }
+  if (status.status === 401) {
+    if (!busy) showConnect('Prismaとの接続を確認します。「接続を確認」を押してください。');
+    return;
+  }
+  if (!busy) showConnect(status.error ?? 'Prismaに接続できませんでした。');
 }
 
 async function init() {
@@ -130,48 +192,37 @@ async function init() {
     return;
   }
 
-  const st = await storageGet<{ token?: string; port?: number }>(['token', 'port']);
+  const st = await storageGet<{ token?: string; port?: number; destination?: Destination }>([
+    'token',
+    'port',
+    'destination',
+  ]);
   token = st.token ?? '';
-  server = await findServer(st.port);
-  if (server) await storageSet({ port: server.port });
-
-  if (!server) {
-    if (token) {
-      show('save');
-      el('save-dest').textContent = '';
-      el<HTMLButtonElement>('save-btn').textContent = '保存待ちにする';
-      setNote('save-note', 'Prismaが起動していません。保存は「保存待ち」に入り、Prismaを起動すると自動で保存されます。');
-      await updateQueuedPill();
-      return;
+  if (token) {
+    // 接続済みなら保存画面をすぐに出す。前回の保存先を仮に表示し、
+    // 実際の保存先と接続状態は refreshSaveState が裏で更新する。
+    if (st.destination) {
+      destination = st.destination;
+      el('save-dest').textContent = destinationText(destination);
     }
-    showConnect('Prismaを起動してから「Prismaと接続」を押してください。');
-    return;
-  }
-
-  if (!token) {
-    showConnect('');
-    return;
-  }
-
-  const status = await api(server.port, '/v1/status', token);
-  if (status.ok) {
-    destination = status.data.destination as Destination;
-    el('save-dest').textContent = destinationText(destination);
     show('save');
-    await updateQueuedPill();
-    await flushQueued();
-    return;
+    void updateQueuedPill();
+  } else {
+    showConnect('');
   }
-  if (status.status === 401) {
-    showConnect('Prismaとの接続を確認します。「接続を確認」を押してください。');
-    return;
+
+  // ページの読み取りは保存を押す前に始めておき、保存時は送るだけにする。
+  if (tab && typeof tab.id === 'number') {
+    payloadPromise = captureTab(tab.id, { url, title });
   }
-  showConnect(status.error ?? 'Prismaに接続できませんでした。');
+  if (token) void refreshSaveState(st.port).catch(() => {});
+  else void checkServerForConnect(st.port).catch(() => {});
 }
 
 async function onConnect() {
   if (busy) return;
   busy = true;
+  statusSeq += 1;
   const btn = el<HTMLButtonElement>('connect-btn');
   btn.disabled = true;
   try {
@@ -227,18 +278,26 @@ async function onConnect() {
 async function onSave() {
   if (busy || !tab) return;
   busy = true;
+  statusSeq += 1;
   const btn = el<HTMLButtonElement>('save-btn');
   const original = btn.textContent ?? '';
   btn.disabled = true;
   btn.textContent = '保存しています…';
   try {
-    const payload = await captureTab(Number(tab.id), { url: tab.url, title: tab.title });
+    // init で先に読み始めた結果を使う。ページがまだ読み込み中だったなどで
+    // 本文が空のままなら、保存を押した時点でもう一度読み取る。
+    let payload = payloadPromise ? await payloadPromise : null;
+    if (!payload || !payload.html) {
+      const fresh = await captureTab(Number(tab.id), { url: tab.url, title: tab.title });
+      if (fresh) payload = fresh;
+    }
     if (!payload) {
       setNote('save-note', 'このページは保存できません。');
       return;
     }
     const outcome = await savePayload(payload);
     if (outcome.ok) {
+      saved = true;
       el('done-dest').textContent = outcome.notebookName ? `${outcome.notebookName}に保存しました` : '';
       show('done');
       await setBadge('✓', '#2e7d32');

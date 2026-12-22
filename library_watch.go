@@ -4,6 +4,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/SousiOmine/Prisma/internal/core"
 	"github.com/SousiOmine/Prisma/internal/watch"
 )
 
@@ -132,5 +133,23 @@ func (s *AppService) onLibraryFilesChanged(libraryID string) {
 		Updated:          res.Updated,
 		Removed:          res.Removed,
 		NotebooksChanged: res.NotebooksChanged,
+	})
+}
+
+// onClipSaved tells the frontend about a memo that the browser extension just
+// added. The file watcher stays silent for that memo because ClipWeb already
+// updated the index, so RefreshLibrary finds nothing new. Emitting the same
+// event as the watcher makes the list follow even while the window is not in
+// front. It runs on the bridge's HTTP handler goroutine.
+func (s *AppService) onClipSaved(res core.WebClipResult) {
+	if s.app == nil {
+		return
+	}
+	// The frontend reloads notebooks and memos for this library on any
+	// prisma:library-changed event, so only the library and the new memo
+	// are reported.
+	s.app.Event.Emit(libraryChangedEvent, LibraryChange{
+		LibraryID: res.LibraryID,
+		Added:     1,
 	})
 }

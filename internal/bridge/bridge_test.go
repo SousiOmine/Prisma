@@ -165,6 +165,47 @@ func TestPingStatusAndClip(t *testing.T) {
 	}
 }
 
+func TestClipCallsOnClip(t *testing.T) {
+	c := newBridgeTestCore(t)
+	s := New(c, "0.1.3", nil)
+	got := make(chan core.WebClipResult, 1)
+	s.SetOnClip(func(res core.WebClipResult) { got <- res })
+	h := s.Handler()
+	token := strings.Repeat("b2", 32)
+	if err := c.AddWebClipToken(token, "Firefoxのアドオン"); err != nil {
+		t.Fatal(err)
+	}
+	clip := map[string]any{
+		"version": 1,
+		"url":     "https://example.com/a",
+		"title":   "通知のテスト",
+		"html":    "<html><body><p>本文</p></body></html>",
+	}
+	rec := doJSON(t, h, "POST", "/v1/clips", "moz-extension://abcdef", token, clip)
+	if rec.Code != 200 {
+		t.Fatalf("clip = %d %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case res := <-got:
+		if res.ID == "" || res.LibraryID == "" || res.NotebookID == "" || res.Title != "通知のテスト" {
+			t.Fatalf("onClip result = %+v", res)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("onClip was not called after a saved clip")
+	}
+
+	// Rejected requests must not announce a new memo.
+	clip["url"] = "file:///etc/passwd"
+	if rec := doJSON(t, h, "POST", "/v1/clips", "moz-extension://abcdef", token, clip); rec.Code != 400 {
+		t.Fatalf("bad url = %d %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case res := <-got:
+		t.Fatalf("onClip called for a rejected clip: %+v", res)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestOriginGate(t *testing.T) {
 	c := newBridgeTestCore(t)
 	h := New(c, "0.1.3", nil).Handler()

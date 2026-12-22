@@ -59,6 +59,9 @@ type Server struct {
 	core    *core.Core
 	version string
 	onPair  func(PairRequest)
+	// onClip runs after a clip was saved, so the app can refresh its windows
+	// without waiting for the window to regain focus.
+	onClip func(core.WebClipResult)
 
 	mu    sync.Mutex
 	pairs map[string]*pairAttempt
@@ -85,9 +88,11 @@ func New(c *core.Core, version string, onPair func(PairRequest)) *Server {
 func (s *Server) Handler() http.Handler { return s.handler }
 
 // Start tries the loopback ports in order and serves the API on the first
-// one that can be opened.
-func Start(c *core.Core, version string, onPair func(PairRequest)) (*Server, error) {
+// one that can be opened. onClip, when not nil, runs after a clip was saved;
+// it is set before the listener opens so no early clip can miss it.
+func Start(c *core.Core, version string, onPair func(PairRequest), onClip func(core.WebClipResult)) (*Server, error) {
 	s := New(c, version, onPair)
+	s.onClip = onClip
 	for port := FirstPort; port < FirstPort+PortCount; port++ {
 		ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
@@ -121,6 +126,15 @@ func (s *Server) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return s.httpSrv.Shutdown(ctx)
+}
+
+// SetOnClip registers a callback that runs after POST /v1/clips saved a
+// page. The response is written before the callback runs, so the extension
+// is not kept waiting for the app's windows to update.
+func (s *Server) SetOnClip(fn func(core.WebClipResult)) {
+	s.mu.Lock()
+	s.onClip = fn
+	s.mu.Unlock()
 }
 
 // Pending lists connection requests that still wait for the user's answer,
@@ -321,6 +335,26 @@ func (s *Server) handleClip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+	// Flush so the extension gets its answer before the app's windows are
+	// told about the new memo.
+	_ = http.NewResponseController(w).Flush()
+	s.mu.Lock()
+	onClip := s.onClip
+	s.mu.Unlock()
+	if onClip != nil {
+		notifyClip(onClip, *res)
+	}
+}
+
+// notifyClip runs onClip without letting a panic there break the HTTP
+// response: the memo is already saved at this point.
+func notifyClip(onClip func(core.WebClipResult), res core.WebClipResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("prisma: クリップ保存後の通知に失敗しました: %v", r)
+		}
+	}()
+	onClip(res)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {

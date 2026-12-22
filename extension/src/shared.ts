@@ -64,11 +64,11 @@ export function newToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function pingPort(port: number): Promise<ServerInfo | null> {
+export async function pingPort(port: number, timeoutMs = 700): Promise<ServerInfo | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/v1/ping`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(700),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -81,17 +81,38 @@ export async function pingPort(port: number): Promise<ServerInfo | null> {
   return null;
 }
 
-/** Finds the app's bridge on the loopback port range. */
+/** Resolves with the first port that answers as the Prisma bridge. */
+function firstAnswer(ports: number[]): Promise<ServerInfo | null> {
+  return new Promise((resolve) => {
+    let pending = ports.length;
+    if (pending === 0) {
+      resolve(null);
+      return;
+    }
+    for (const port of ports) {
+      void pingPort(port).then((info) => {
+        if (info) resolve(info);
+        else if (--pending === 0) resolve(null);
+      });
+    }
+  });
+}
+
+/**
+ * Finds the app's bridge on the loopback port range. The port saved last
+ * time is asked first and alone, because a closed loopback port can take a
+ * while to refuse the connection on some systems. Only when that port does
+ * not answer are the other ports probed, and the first answer wins.
+ */
 export async function findServer(cachedPort?: number): Promise<ServerInfo | null> {
-  const order =
-    cachedPort && PORTS.includes(cachedPort)
-      ? [cachedPort, ...PORTS.filter((p) => p !== cachedPort)]
-      : PORTS;
-  const results = await Promise.all(order.map((p) => pingPort(p)));
-  for (const result of results) {
-    if (result) return result;
+  const known = cachedPort && PORTS.includes(cachedPort) ? cachedPort : 0;
+  if (known) {
+    // 応答するアプリなら往復は数ミリ秒で終わる。返らないポートを長く
+    // 待つと、アプリが止まっているときの待ち時間がそのまま増える。
+    const hit = await pingPort(known, 400);
+    if (hit) return hit;
   }
-  return null;
+  return firstAnswer(PORTS.filter((p) => p !== known));
 }
 
 export type ApiResult = { ok: boolean; status: number; data: any; error?: string };

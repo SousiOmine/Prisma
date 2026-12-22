@@ -165,7 +165,7 @@ func (s *AppService) startBridge() error {
 		if win := s.currentWindow(); win != nil {
 			win.DispatchWailsEvent(&application.CustomEvent{Name: pairRequestEvent, Data: req, Sender: win.Name()})
 		}
-	})
+	}, s.onClipSaved)
 	if err != nil {
 		return err
 	}
