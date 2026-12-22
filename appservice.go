@@ -33,6 +33,9 @@ type AppService struct {
 	windows   []*application.WebviewWindow
 	activeWin *application.WebviewWindow
 
+	refocusMu   sync.Mutex
+	lastRefocus time.Time
+
 	updateMu     sync.Mutex
 	updateStatus UpdateStatus
 	updateManual atomic.Bool
@@ -78,6 +81,7 @@ func (s *AppService) attachWindow(win *application.WebviewWindow) {
 	})
 	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
 		s.setActiveWindow(win)
+		s.scheduleWindowsFocusRefresh(win)
 	})
 }
 
