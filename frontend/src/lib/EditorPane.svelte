@@ -83,6 +83,8 @@
   let currentId = '';
   let dirty = false;
   let applying = false;
+  let editorComposing = false;
+  let titleComposing = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | null = null;
   let loadToken = 0;
@@ -97,6 +99,10 @@
 
   onMount(() => {
     editorEl.addEventListener('click', onEditorClick);
+    editorEl.addEventListener('keydown', onEditorKeydown);
+    editorEl.addEventListener('compositionstart', onEditorCompositionStart);
+    editorEl.addEventListener('compositionend', onEditorCompositionEnd);
+    editorEl.addEventListener('focusout', onEditorFocusOut);
     const e = new Editor({
       element: editorEl,
       extensions: [
@@ -115,7 +121,9 @@
       onUpdate: () => {
         if (!applying) markDirty();
       },
-      onTransaction: () => refreshToolbar(),
+      onTransaction: () => {
+        if (!editorComposing) refreshToolbar();
+      },
     });
     editor = e;
     currentId = memo.id;
@@ -130,6 +138,12 @@
       clearTimeout(retryTimer);
       failedSaves.clear();
       editorEl.removeEventListener('click', onEditorClick);
+      editorEl.removeEventListener('keydown', onEditorKeydown);
+      editorEl.removeEventListener('compositionstart', onEditorCompositionStart);
+      editorEl.removeEventListener('compositionend', onEditorCompositionEnd);
+      editorEl.removeEventListener('focusout', onEditorFocusOut);
+      editorComposing = false;
+      titleComposing = false;
       e.destroy();
       editor = null;
     };
@@ -146,6 +160,8 @@
       if (token !== loadToken) return;
       const cur = editor;
       if (!cur) return;
+      editorComposing = false;
+      titleComposing = false;
       currentId = m.id;
       title = m.title ?? '';
       updatedAt = m.updatedAt;
@@ -167,6 +183,8 @@
 
   function markDirty() {
     dirty = true;
+    // 変換中は保存も画面状態の更新も遅らせ、確定後にまとめて行う。
+    if (editorComposing || titleComposing) return;
     saveState = 'saving';
     // 新しい編集内容をすぐ保存するので、前の失敗分の再試行は不要になる。
     forgetFailedSave(currentId);
@@ -361,10 +379,66 @@
   }
 
   function onTitleKey(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       editor?.commands.focus('start');
+    } else if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      editor?.commands.focus('start');
     }
+  }
+
+  // Keep Tab inside the editor content. Tiptap handles Tab in lists and
+  // tables first; elsewhere the browser would move focus to the formatting
+  // toolbar below. Shift+Tab still goes back to the title.
+  function onEditorKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Tab' || e.shiftKey || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+  }
+
+  // While an IME is composing, keep saving and toolbar updates out of the
+  // way; run them once the composition is committed.
+  function pauseSaveForComposition() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+
+  function onEditorCompositionStart() {
+    editorComposing = true;
+    pauseSaveForComposition();
+  }
+
+  function onEditorCompositionEnd() {
+    if (!editorComposing) return;
+    editorComposing = false;
+    refreshToolbar();
+    if (dirty) markDirty();
+  }
+
+  function onEditorFocusOut() {
+    if (!editorComposing) return;
+    editorComposing = false;
+    refreshToolbar();
+    if (dirty) markDirty();
+  }
+
+  function onTitleCompositionStart() {
+    titleComposing = true;
+    pauseSaveForComposition();
+  }
+
+  function onTitleCompositionEnd() {
+    if (!titleComposing) return;
+    titleComposing = false;
+    if (dirty) markDirty();
+  }
+
+  function onTitleFocusOut() {
+    if (!titleComposing) return;
+    titleComposing = false;
+    if (dirty) markDirty();
   }
 
   /** Flush pending edits to disk right now (called before switching memos/views). */
@@ -374,7 +448,7 @@
 
   /** True while local edits are waiting to be saved. */
   export function isDirty(): boolean {
-    return dirty;
+    return dirty || editorComposing || titleComposing;
   }
 
   /**
@@ -382,7 +456,7 @@
    * while the editor is dirty nothing is replaced.
    */
   export function applyExternal(next: MemoDetail): boolean {
-    if (dirty || !editor || next.id !== currentId) return false;
+    if (dirty || editorComposing || titleComposing || !editor || next.id !== currentId) return false;
     title = next.title ?? '';
     updatedAt = next.updatedAt;
     saveState = 'idle';
@@ -422,6 +496,9 @@
         aria-label="タイトル"
         bind:value={title}
         oninput={markDirty}
+        oncompositionstart={onTitleCompositionStart}
+        oncompositionend={onTitleCompositionEnd}
+        onblur={onTitleFocusOut}
         onkeydown={onTitleKey}
       />
 
@@ -430,66 +507,66 @@
   </div>
 
   <div class="toolbar" role="toolbar" aria-label="書式">
-    <button class="tool-btn" title={`元に戻す (${mod}Z)`} aria-label="元に戻す" disabled={!marks.canUndo}
+    <button class="tool-btn" tabindex="-1" title={`元に戻す (${mod}Z)`} aria-label="元に戻す" disabled={!marks.canUndo}
       onclick={() => editor?.chain().focus().undo().run()}>
       <Undo2 size={17} />
     </button>
-    <button class="tool-btn" title={`やり直す (${mod}Shift+Z)`} aria-label="やり直す" disabled={!marks.canRedo}
+    <button class="tool-btn" tabindex="-1" title={`やり直す (${mod}Shift+Z)`} aria-label="やり直す" disabled={!marks.canRedo}
       onclick={() => editor?.chain().focus().redo().run()}>
       <Redo2 size={17} />
     </button>
     <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" class:is-active={marks.bold} title={`太字 (${mod}B)`} aria-label="太字" aria-pressed={marks.bold}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.bold} title={`太字 (${mod}B)`} aria-label="太字" aria-pressed={marks.bold}
       onclick={() => editor?.chain().focus().toggleBold().run()}>
       <Bold size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.italic} title={`斜体 (${mod}I)`} aria-label="斜体" aria-pressed={marks.italic}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.italic} title={`斜体 (${mod}I)`} aria-label="斜体" aria-pressed={marks.italic}
       onclick={() => editor?.chain().focus().toggleItalic().run()}>
       <Italic size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.underline} title={`下線 (${mod}U)`} aria-label="下線" aria-pressed={marks.underline}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.underline} title={`下線 (${mod}U)`} aria-label="下線" aria-pressed={marks.underline}
       onclick={() => editor?.chain().focus().toggleUnderline().run()}>
       <Underline size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.strike} title="取り消し線" aria-label="取り消し線" aria-pressed={marks.strike}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.strike} title="取り消し線" aria-label="取り消し線" aria-pressed={marks.strike}
       onclick={() => editor?.chain().focus().toggleStrike().run()}>
       <Strikethrough size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.code} title="インラインコード" aria-label="インラインコード" aria-pressed={marks.code}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.code} title="インラインコード" aria-label="インラインコード" aria-pressed={marks.code}
       onclick={() => editor?.chain().focus().toggleCode().run()}>
       <Code size={17} />
     </button>
     <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" class:is-active={marks.h2} title="見出し" aria-label="見出し" aria-pressed={marks.h2}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.h2} title="見出し" aria-label="見出し" aria-pressed={marks.h2}
       onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>
       <Heading2 size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.bullet} title="箇条書き" aria-label="箇条書き" aria-pressed={marks.bullet}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.bullet} title="箇条書き" aria-label="箇条書き" aria-pressed={marks.bullet}
       onclick={() => editor?.chain().focus().toggleBulletList().run()}>
       <List size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.ordered} title="番号付きリスト" aria-label="番号付きリスト" aria-pressed={marks.ordered}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.ordered} title="番号付きリスト" aria-label="番号付きリスト" aria-pressed={marks.ordered}
       onclick={() => editor?.chain().focus().toggleOrderedList().run()}>
       <ListOrdered size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.task} title="チェックリスト" aria-label="チェックリスト" aria-pressed={marks.task}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.task} title="チェックリスト" aria-label="チェックリスト" aria-pressed={marks.task}
       onclick={() => editor?.chain().focus().toggleTaskList().run()}>
       <ListTodo size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.quote} title="引用" aria-label="引用" aria-pressed={marks.quote}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.quote} title="引用" aria-label="引用" aria-pressed={marks.quote}
       onclick={() => editor?.chain().focus().toggleBlockquote().run()}>
       <TextQuote size={17} />
     </button>
-    <button class="tool-btn" class:is-active={marks.codeBlock} title="コードブロック" aria-label="コードブロック" aria-pressed={marks.codeBlock}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.codeBlock} title="コードブロック" aria-label="コードブロック" aria-pressed={marks.codeBlock}
       onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>
       <SquareCode size={17} />
     </button>
-    <button class="tool-btn" title="区切り線" aria-label="区切り線"
+    <button class="tool-btn" tabindex="-1" title="区切り線" aria-label="区切り線"
       onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
       <Minus size={17} />
     </button>
     <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
+    <button class="tool-btn" tabindex="-1" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
       onclick={insertTable}>
       <Table2 size={17} />
     </button>
