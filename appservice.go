@@ -147,14 +147,15 @@ func (s *AppService) startBridge() error {
 	return nil
 }
 
-// GetWebClipSettings returns the notebook that receives browser clips and
-// the notebooks it can be changed to.
+// GetWebClipSettings returns the destination that receives browser clips and
+// the notebooks or library roots it can be changed to.
 func (s *AppService) GetWebClipSettings() (core.WebClipSettings, error) {
 	return s.core.WebClipSettings()
 }
 
-// SetWebClipDestination changes the notebook that receives browser clips.
-// Empty strings restore the default "Webクリップ" notebook.
+// SetWebClipDestination changes where browser clips are saved. A non-empty
+// library with an empty notebook saves at the library root; empty strings
+// restore the default "Webクリップ" notebook.
 func (s *AppService) SetWebClipDestination(libraryID, notebookID string) (core.WebClipSettings, error) {
 	return s.core.SetWebClipDestination(libraryID, notebookID)
 }

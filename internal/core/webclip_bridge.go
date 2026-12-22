@@ -21,6 +21,10 @@ import (
 // user has not picked another destination on this device.
 const DefaultWebClipNotebook = "Webクリップ"
 
+// WebClipRootName is the display name of the destination that saves clips
+// directly in the library root without a notebook.
+const WebClipRootName = "トップレベル"
+
 // WebClipInput is a page handed over by the browser extension. HTML is the
 // page as the browser rendered it; an empty HTML saves the link and title.
 type WebClipInput struct {
@@ -38,8 +42,9 @@ type WebClipResult struct {
 	NotebookName string `json:"notebookName"`
 }
 
-// WebClipDestination is the notebook that receives browser clips. IsDefault
-// marks the automatic "Webクリップ" notebook used when no other is chosen.
+// WebClipDestination is the notebook or library root that receives browser
+// clips. IsDefault marks the automatic "Webクリップ" notebook used when no
+// other destination is chosen.
 type WebClipDestination struct {
 	LibraryID    string `json:"libraryId"`
 	LibraryName  string `json:"libraryName"`
@@ -48,7 +53,8 @@ type WebClipDestination struct {
 	IsDefault    bool   `json:"isDefault"`
 }
 
-// WebClipChoice is one notebook the user can pick as the clip destination.
+// WebClipChoice is one notebook or library root the user can pick as the clip
+// destination. An empty NotebookID means the library root.
 type WebClipChoice struct {
 	LibraryID    string `json:"libraryId"`
 	LibraryName  string `json:"libraryName"`
@@ -113,6 +119,13 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 		if err != nil {
 			continue
 		}
+		out.Choices = append(out.Choices, WebClipChoice{
+			LibraryID:    lib.Meta.ID,
+			LibraryName:  lib.Meta.Name,
+			NotebookID:   "",
+			NotebookName: WebClipRootName,
+			RelPath:      "",
+		})
 		for _, r := range rows {
 			out.Choices = append(out.Choices, WebClipChoice{
 				LibraryID:    lib.Meta.ID,
@@ -126,8 +139,9 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 	return out
 }
 
-// SetWebClipDestination picks the notebook that receives browser clips.
-// Empty strings restore the default "Webクリップ" notebook.
+// SetWebClipDestination picks where browser clips are saved. Empty
+// libraryID and notebookID restore the default "Webクリップ" notebook. A
+// non-empty libraryID with an empty notebookID saves at the library root.
 func (c *Core) SetWebClipDestination(libraryID, notebookID string) (WebClipSettings, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -141,26 +155,28 @@ func (c *Core) SetWebClipDestination(libraryID, notebookID string) (WebClipSetti
 		}
 		return c.webClipSettingsLocked(), nil
 	}
-	if libraryID == "" || notebookID == "" {
+	if libraryID == "" {
 		return WebClipSettings{}, errors.New("保存先のノートブックを選び直してください")
 	}
 	op, err := c.ensureOpenLocked(libraryID)
 	if err != nil {
 		return WebClipSettings{}, errors.New("保存先のライブラリが見つかりません")
 	}
-	rows, err := op.store.Notebooks()
-	if err != nil {
-		return WebClipSettings{}, err
-	}
-	found := false
-	for _, r := range rows {
-		if r.ID == notebookID {
-			found = true
-			break
+	if notebookID != "" {
+		rows, err := op.store.Notebooks()
+		if err != nil {
+			return WebClipSettings{}, err
 		}
-	}
-	if !found {
-		return WebClipSettings{}, errors.New("保存先のノートブックが見つかりません")
+		found := false
+		for _, r := range rows {
+			if r.ID == notebookID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return WebClipSettings{}, errors.New("保存先のノートブックが見つかりません")
+		}
 	}
 	c.dev.Settings.WebClip.LibraryID = libraryID
 	c.dev.Settings.WebClip.NotebookID = notebookID
@@ -179,12 +195,21 @@ func (c *Core) WebClipDestination() (WebClipDestination, error) {
 }
 
 // webClipDestinationLocked resolves where browser clips go. The stored
-// notebook wins while it exists; otherwise the first usable library's root
-// "Webクリップ" notebook is used and, when create is true, created on demand.
+// notebook or library root wins while its library exists; otherwise the first
+// usable library's root "Webクリップ" notebook is used and, when create is
+// true, created on demand.
 func (c *Core) webClipDestinationLocked(create bool) (WebClipDestination, error) {
 	wc := c.dev.Settings.WebClip
-	if wc.LibraryID != "" && wc.NotebookID != "" {
+	if wc.LibraryID != "" {
 		if op, err := c.ensureOpenLocked(wc.LibraryID); err == nil {
+			if wc.NotebookID == "" {
+				return WebClipDestination{
+					LibraryID:    wc.LibraryID,
+					LibraryName:  c.libraryNameLocked(wc.LibraryID),
+					NotebookID:   "",
+					NotebookName: WebClipRootName,
+				}, nil
+			}
 			if rows, err := op.store.Notebooks(); err == nil {
 				for _, r := range rows {
 					if r.ID == wc.NotebookID {

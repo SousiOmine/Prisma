@@ -132,7 +132,9 @@ func TestClipWebDestinationSetting(t *testing.T) {
 	if !settings.Destination.IsDefault || settings.Destination.NotebookName != DefaultWebClipNotebook || settings.Destination.NotebookID != "" {
 		t.Fatalf("default settings = %+v", settings)
 	}
-	if len(settings.Choices) != 1 || settings.Choices[0].NotebookID != work.ID {
+	if len(settings.Choices) != 2 ||
+		settings.Choices[0].NotebookID != "" || settings.Choices[0].NotebookName != WebClipRootName || settings.Choices[0].RelPath != "" ||
+		settings.Choices[1].NotebookID != work.ID {
 		t.Fatalf("choices = %+v", settings.Choices)
 	}
 
@@ -163,6 +165,50 @@ func TestClipWebDestinationSetting(t *testing.T) {
 	}
 	if _, err := c.SetWebClipDestination("", work.ID); err == nil {
 		t.Error("half-empty destination was accepted")
+	}
+	if _, err := c.SetWebClipDestination("missing", ""); err == nil {
+		t.Error("unknown library root was accepted")
+	}
+
+	// A non-empty library with an empty notebook saves at the library root.
+	settings, err = c.SetWebClipDestination(lib.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Destination.IsDefault || settings.Destination.LibraryID != lib.ID ||
+		settings.Destination.NotebookID != "" || settings.Destination.NotebookName != WebClipRootName ||
+		settings.StoredLibraryID != lib.ID || settings.StoredNotebookID != "" {
+		t.Fatalf("root settings = %+v", settings)
+	}
+	res, err = c.ClipWeb(WebClipInput{URL: ts.URL + "/root", Title: "ルートのクリップ", HTML: clipTestHTML(ts.URL + "/img.png")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.LibraryID != lib.ID || res.NotebookID != "" || res.NotebookName != WebClipRootName {
+		t.Fatalf("root clip result = %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, res.ID+".html")); err != nil {
+		t.Fatalf("root clip file missing: %v", err)
+	}
+	d, err = c.GetMemo(lib.ID, res.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d.BodyHTML, `src=".prisma/attachments/`) {
+		t.Fatalf("root clip body = %s", d.BodyHTML)
+	}
+	unfiled, _ := c.ListMemos(lib.ID, ListFilter{Unfiled: true})
+	foundRoot := false
+	for _, m := range unfiled {
+		if m.ID == res.ID {
+			foundRoot = true
+		}
+	}
+	if !foundRoot {
+		t.Fatalf("root clip is not unfiled: %+v", unfiled)
+	}
+	if nbs, _ := c.ListNotebooks(lib.ID); len(nbs) != 1 {
+		t.Fatalf("root destination created a notebook: %+v", nbs)
 	}
 
 	// Resetting returns to the default notebook, created on the next clip.
@@ -197,6 +243,31 @@ func TestClipWebDestinationSetting(t *testing.T) {
 	}
 	if got.Destination.NotebookID != work.ID || got.Destination.IsDefault {
 		t.Fatalf("reopened settings = %+v", got)
+	}
+}
+
+func TestWebClipRootDestinationPersists(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SetWebClipDestination(lib.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	again, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	got, err := again.WebClipSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Destination.IsDefault || got.Destination.LibraryID != lib.ID || got.Destination.NotebookID != "" ||
+		got.Destination.NotebookName != WebClipRootName || got.StoredLibraryID != lib.ID || got.StoredNotebookID != "" {
+		t.Fatalf("reopened root settings = %+v", got)
 	}
 }
 

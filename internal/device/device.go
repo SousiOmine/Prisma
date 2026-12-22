@@ -37,8 +37,9 @@ type WebClipToken struct {
 }
 
 // WebClip holds this device's web clip receiver: paired browser extensions
-// and the notebook that receives their clips. Empty LibraryID and NotebookID
-// mean the default "Webクリップ" notebook.
+// and the destination that receives their clips. Empty LibraryID and
+// NotebookID mean the default "Webクリップ" notebook; a LibraryID with an
+// empty NotebookID means the root of that library.
 type WebClip struct {
 	Tokens     []WebClipToken `json:"tokens,omitempty"`
 	LibraryID  string         `json:"libraryId,omitempty"`

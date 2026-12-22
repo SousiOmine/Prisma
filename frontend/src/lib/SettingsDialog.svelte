@@ -68,8 +68,8 @@
   const activeCategory = $derived(visibleCategories.find((c) => c.id === category) ?? categories[0]);
 
   const clipKey = $derived.by(() => {
-    if (!webClip || !webClip.storedNotebookId) return '';
-    return webClip.storedLibraryId + '\n' + webClip.storedNotebookId;
+    if (!webClip || !webClip.storedLibraryId) return '';
+    return webClip.storedLibraryId + '\n' + (webClip.storedNotebookId ?? '');
   });
 
   // 既定の「Webクリップ」は専用の選択肢にまとめ、同じ名前のノートブックを二重に並べない。
@@ -77,7 +77,14 @@
     if (!webClip) return [];
     const dest = webClip.destination;
     return (webClip.choices ?? []).filter(
-      (c) => !(dest && dest.isDefault && c.libraryId === dest.libraryId && c.notebookId === dest.notebookId),
+      (c) =>
+        !(
+          dest &&
+          dest.isDefault &&
+          c.notebookId !== '' &&
+          c.libraryId === dest.libraryId &&
+          c.notebookId === dest.notebookId
+        ),
     );
   });
 
@@ -254,8 +261,9 @@
     }
   }
 
-  function choiceLabel(c: { libraryName: string; relPath: string }): string {
-    return multiLibrary ? `${c.libraryName} / ${c.relPath}` : c.relPath;
+  function choiceLabel(c: { libraryName: string; notebookId: string; notebookName: string; relPath: string }): string {
+    const name = c.notebookId ? c.relPath : c.notebookName;
+    return multiLibrary ? `${c.libraryName} / ${name}` : name;
   }
 
   async function changeDestination(raw: string) {
