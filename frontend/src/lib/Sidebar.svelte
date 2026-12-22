@@ -8,6 +8,7 @@
   import type { Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
   import ContextMenuContent from './ContextMenuContent.svelte';
+  import { MEMO_DRAG_MIME, UNFILED_DROP_TARGET, canDropMemoOn, isMemoDragType, type DraggingMemo } from './memoDrag';
 
   interface Props {
     appState: State;
@@ -22,6 +23,9 @@
     onRenameNotebook: (nb: FlatNotebook) => void;
     onDeleteNotebook: (nb: FlatNotebook) => void;
     onOpenSettings: () => void;
+    /** ドラッグ中のメモ。ノートブックへのドロップ先の判定に使う。 */
+    draggingMemo?: DraggingMemo | null;
+    onDropMemo?: (memoId: string, targetNotebookId: string) => void;
     narrow?: boolean;
     onCloseNav?: () => void;
     footer?: Snippet;
@@ -40,6 +44,8 @@
     onRenameNotebook,
     onDeleteNotebook,
     onOpenSettings,
+    draggingMemo = null,
+    onDropMemo,
     narrow = false,
     onCloseNav,
     footer,
@@ -50,6 +56,61 @@
 
   let libPickerOpen = $state(false);
   let libPickerEl = $state<HTMLDivElement | undefined>(undefined);
+
+  // ドラッグ中のメモを受け入れられるノートブック行の目印。未分類は UNFILED_DROP_TARGET。
+  let dropTarget = $state<string | null>(null);
+
+  $effect(() => {
+    if (!draggingMemo) dropTarget = null;
+  });
+
+  let sidebarEl = $state<HTMLElement | undefined>(undefined);
+
+  $effect(() => {
+    if (!draggingMemo) return;
+    // サイドバーの外へポインタが移ったら強調を消す。
+    const onOver = (e: DragEvent) => {
+      const target = e.target instanceof Node ? e.target : null;
+      if (!target || !sidebarEl?.contains(target)) dropTarget = null;
+    };
+    window.addEventListener('dragover', onOver, true);
+    return () => window.removeEventListener('dragover', onOver, true);
+  });
+
+  function dropNotebookOf(event: Event): string | null {
+    const raw = event.target;
+    const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
+    if (!target) return null;
+    const row = target.closest('[data-drop-notebook]');
+    return row instanceof HTMLElement ? (row.dataset.dropNotebook ?? '') : null;
+  }
+
+  function dragOverSidebar(e: DragEvent) {
+    if (!draggingMemo) return;
+    // WebKit は dragenter を止めないと続く dragover を送ってこない。
+    // サイドバーの中では常に受け入れ、有効な行の上だけ強調する。
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+    const targetId = dropNotebookOf(e);
+    if (targetId === null || !canDropMemoOn(draggingMemo, targetId)) {
+      dropTarget = null;
+      return;
+    }
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    dropTarget = targetId === '' ? UNFILED_DROP_TARGET : targetId;
+  }
+
+  function dropOnSidebar(e: DragEvent) {
+    dropTarget = null;
+    const targetId = dropNotebookOf(e);
+    if (targetId === null) return;
+    if (!isMemoDragType(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    const fromData = e.dataTransfer?.getData(MEMO_DRAG_MIME) ?? '';
+    const memoId = fromData || draggingMemo?.id || '';
+    if (!memoId) return;
+    onDropMemo?.(memoId, targetId);
+  }
 
   $effect(() => {
     if (!libPickerOpen) return;
@@ -146,7 +207,14 @@
   }
 </script>
 
-<aside class="sidebar" aria-label="ライブラリとノートブック">
+<aside
+  class="sidebar"
+  aria-label="ライブラリとノートブック"
+  bind:this={sidebarEl}
+  ondragenter={dragOverSidebar}
+  ondragover={dragOverSidebar}
+  ondrop={dropOnSidebar}
+>
   {#if narrow}
     <div class="sidebar-top">
       <button
@@ -194,8 +262,10 @@
               <button
                 class="nav-item"
                 class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
+                class:drop-target={dropTarget === nb.id}
                 onclick={() => selectView('notebook', nb.id)}
                 onkeydown={openMenuFromKeyboard}
+                data-drop-notebook={nb.id}
               >
                 <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
                 <span class="label">{nb.name}</span>
@@ -210,7 +280,13 @@
         {/if}
       {/each}
 
-      <button class="nav-item" class:active={viewKind === 'unfiled'} onclick={() => selectView('unfiled')}>
+      <button
+        class="nav-item"
+        class:active={viewKind === 'unfiled'}
+        class:drop-target={dropTarget === UNFILED_DROP_TARGET}
+        onclick={() => selectView('unfiled')}
+        data-drop-notebook=""
+      >
         <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
         <span class="label">未分類</span>
       </button>
@@ -564,6 +640,19 @@
   }
 
   .nav-item.active .count {
+    color: var(--accent-ink);
+    opacity: 0.75;
+  }
+
+  /* メモをドラッグしているときに、ドロップできる行を強調する。 */
+  .nav-item.drop-target,
+  .nb-row:hover > .nav-item.drop-target:not(.active) {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+
+  .nav-item.drop-target .count {
     color: var(--accent-ink);
     opacity: 0.75;
   }

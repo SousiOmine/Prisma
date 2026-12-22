@@ -862,6 +862,32 @@ a {
   transform: scale(0.992);
 }
 
+.list-row.dragging {
+  opacity: 0.45;
+}
+
+/* メモをノートブックへドラッグしているときにポインタへ付く小さな札。
+   実体は ListRow が body の直下に置き、画面の外へ逃がして drag image にする。 */
+.memo-drag-ghost {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  max-width: 200px;
+  padding: 6px 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .list-row.selected,
 .list-row.selected:hover {
   background: var(--bg-active);

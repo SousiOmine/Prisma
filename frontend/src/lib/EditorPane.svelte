@@ -29,6 +29,7 @@
   import { currentBlockIndent } from './indent';
   import { createEditorExtensions } from './editorExtensions';
   import { MAX_SOURCE_IMAGE_BYTES, compressImage } from './imageCompress';
+  import { isMemoDragType } from './memoDrag';
   import {
     IMAGE_ACCEPT,
     MAX_IMAGE_BYTES,
@@ -384,6 +385,8 @@
   function onEditorDrop(view: EditorView, event: DragEvent, moved: boolean): boolean {
     if (moved || !event.dataTransfer) return false;
     const dt = event.dataTransfer;
+    // メモ一覧の行のドラッグは画像でもファイルでもないので、本文に入れない。
+    if (isMemoDragType(dt.types)) return true;
     const all = Array.from(dt.files);
     if (all.length === 0) return false;
     // ファイルを落としたら、WebView がそのファイルへ移動しないよう必ず止める。

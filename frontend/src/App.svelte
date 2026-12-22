@@ -29,6 +29,7 @@
   import { applyAppearance, applySafeArea, resolvedDark, watchSystemTheme } from './lib/appearance';
   import { pickAndroidFolder } from './lib/androidFolder';
   import { errorMessage } from './lib/format';
+  import type { DraggingMemo } from './lib/memoDrag';
   import { flattenNotebooks, notebookSubtreeIds } from './lib/notebooks';
   import { latest } from './lib/seq';
   import { createToast } from './lib/toast.svelte';
@@ -51,6 +52,8 @@
   let searchQuery = $state('');
   let moveTargetId = $state('');
   let moveBusy = $state(false);
+  // メモ一覧の行をノートブックへドラッグしている間だけ値が入る。
+  let draggingMemo = $state<DraggingMemo | null>(null);
   let trashEntries = $state<TrashEntry[]>([]);
   let trashLoading = $state(false);
   let trashBusy = $state(false);
@@ -321,6 +324,7 @@
     notebookDeleteSeq.invalidate();
     renameTarget = null;
     renameBusy = false;
+    draggingMemo = null;
   }
 
   async function activateLibrary(id: string) {
@@ -709,17 +713,56 @@
     if (!moveBusy) moveTargetId = '';
   }
 
-  async function moveMemoToNotebook(targetNotebookId: string) {
+  async function moveMemoById(id: string, targetNotebookId: string): Promise<MemoDetail | null> {
     const lib = activeLibraryId;
+    if (!lib || !id) return null;
+    await editorRef?.flush?.();
+    if (lib !== activeLibraryId) return null;
+    const d = await AppService.MoveMemo(lib, id, targetNotebookId);
+    if (!d || lib !== activeLibraryId) return null;
+    if (currentMemo?.id === id) currentMemo = d;
+    return d;
+  }
+
+  async function moveMemoToNotebook(targetNotebookId: string) {
     const id = moveTargetId;
-    if (!lib || !id || moveBusy) return;
+    if (!id || moveBusy) return;
     moveBusy = true;
     try {
-      await editorRef?.flush?.();
-      const d = await AppService.MoveMemo(lib, id, targetNotebookId);
+      const d = await moveMemoById(id, targetNotebookId);
       if (!d) return;
-      if (currentMemo?.id === id) currentMemo = d;
       moveTargetId = '';
+      showToast('メモを移動しました');
+      await Promise.all([loadMemos(), loadNotebooks()]);
+    } catch (err) {
+      showToast(errorMessage(err));
+    } finally {
+      moveBusy = false;
+    }
+  }
+
+  // メモ一覧の行をドラッグし始めたとき。どこから来たメモかを覚える。
+  function beginMemoDrag(id: string) {
+    const m = memos.find((x) => x.id === id) ?? (currentMemo?.id === id ? currentMemo : null);
+    if (!m) return;
+    draggingMemo = { id, notebookId: m.notebookId ?? '' };
+  }
+
+  function endMemoDrag() {
+    draggingMemo = null;
+  }
+
+  // サイドバーのノートブックへメモをドロップしたとき。空文字は未分類。
+  async function dropMemoOnNotebook(memoId: string, targetNotebookId: string) {
+    draggingMemo = null;
+    if (moveBusy) return;
+    // ドロップ時点の所属で判定し直す。ドラッグ中に外部で移動されていても正しく扱う。
+    const m = memos.find((x) => x.id === memoId) ?? (currentMemo?.id === memoId ? currentMemo : null);
+    if (!m || (m.notebookId ?? '') === targetNotebookId) return;
+    moveBusy = true;
+    try {
+      const d = await moveMemoById(memoId, targetNotebookId);
+      if (!d) return;
       showToast('メモを移動しました');
       await Promise.all([loadMemos(), loadNotebooks()]);
     } catch (err) {
@@ -1141,6 +1184,8 @@
       onRenameNotebook={openRenameNotebook}
       onDeleteNotebook={askDeleteNotebook}
       onOpenSettings={() => (settingsOpen = true)}
+      draggingMemo={draggingMemo}
+      onDropMemo={dropMemoOnNotebook}
       {narrow}
       onCloseNav={() => (mobileNavOpen = false)}
     >
@@ -1175,6 +1220,9 @@
         onDuplicate={duplicateMemo}
         onMove={openMoveDialog}
         onTrash={handleTrash}
+        draggingId={draggingMemo?.id ?? ''}
+        onDragStart={beginMemoDrag}
+        onDragEnd={endMemoDrag}
         {narrow}
         onMenu={() => (mobileNavOpen = true)}
       />

@@ -17,6 +17,10 @@
     onDuplicate: (id: string) => void;
     onMove: (id: string) => void;
     onTrash: (id: string) => void;
+    /** ドラッグ中のメモの ID。行の薄い表示に使う。 */
+    draggingId?: string;
+    onDragStart?: (id: string) => void;
+    onDragEnd?: () => void;
     narrow?: boolean;
     onMenu?: () => void;
   }
@@ -33,6 +37,9 @@
     onDuplicate,
     onMove,
     onTrash,
+    draggingId = '',
+    onDragStart,
+    onDragEnd,
     narrow = false,
     onMenu,
   }: Props = $props();
@@ -90,6 +97,10 @@
       placeholder="本文はまだありません"
       menuItems={menuItems(m.id)}
       onSelect={() => onSelect(m.id)}
+      dragId={m.id}
+      dragging={draggingId === m.id}
+      onDragStart={(id) => onDragStart?.(id)}
+      onDragEnd={() => onDragEnd?.()}
     />
   {:else}
     {#if !loading}
