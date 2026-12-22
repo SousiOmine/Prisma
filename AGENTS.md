@@ -46,7 +46,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 
 - `extension/` は Chrome と Firefox の Manifest V3 拡張。同じ TypeScript から `bun run build` で `dist/chrome` と `dist/firefox` を作る。権限は `activeTab`、`scripting`、`storage`、`contextMenus`、`alarms` と `http://127.0.0.1/*` だけにする。
 - 拡張は表示中の DOM から URL・タイトル・本文 HTML を取り、`127.0.0.1` のブリッジへ POST する。アプリ側は既存の Web クリップ抽出でメモにし、画像を添付に保存する。HTML が空でもリンクとタイトルのメモになる。
-- 本文の抽出は `internal/core/webclip.go` の `extractClipPage`。本文の根を `<article>`、`role="article"`、`<main>`、`body` の順に絞る（`<article>` が複数なら共通の親）。`<p>` や見出しだけでなく、div や span しかないテキストも段落にする。ボタン、`role` 付きの操作要素、`hidden`・`aria-hidden`・`sr-only` などの非表示要素は除き、アバターや小アイコンの画像も除く。`og:description` が本文のブロックと重なるときは重ねて書かない。
+- 本文の抽出は `internal/core/webclip.go` の `extractClipPage`。本文の根を `<article>`、`role="article"`、`<main>`、`body` の順に絞る（`<article>` が複数なら共通の親）。`<p>` や見出しだけでなく、div や span しかないテキストも段落にする。ボタン、`role` 付きの操作要素、`hidden`・`aria-hidden`・`sr-only` などの非表示要素は除き、アバターや小アイコンの画像も除く。`og:description` が本文のブロックと重なるときは重ねて書かない。HTML を直接取得するとき（Android の共有）は、本文が空なら `Twitterbot/1.0` の User-Agent で取り直し、リンクプレビュー向けに返る `og:` 情報を使う。
 - ブリッジは `internal/bridge` にあり、`127.0.0.1` の 47823〜47832 番を順に試す。`/v1/ping` 以外は初回ペアリングで拡張が生成したトークンを `Authorization: Bearer` に要求する。許可はアプリのダイアログで行い、トークンは端末設定に保存する。Web ページ由来の `Origin` は拒否する。
 - ブリッジが保存したメモはファイル監視では通知されない（索引はすでに更新済みのため）。保存の応答を書いたあとに `prisma:library-changed` を出し、手前のウィンドウでも一覧が自動で読み直されるようにする。
 - 拡張のポップアップは、接続済みなら通信の応答を待たずに保存画面を出す。接続先と保存先は裏で確かめて更新し、ページの読み取りは保存を押す前に始めておく。

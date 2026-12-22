@@ -33,6 +33,9 @@ const (
 	clipMaxImageBytes = 5 << 20
 	clipMaxImageTotal = 16 << 20
 	clipUserAgent     = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 Prisma/0.1"
+	// clipPreviewUserAgent is what X (and many other sites) show a link
+	// preview: a server-rendered page whose og: tags carry the post text.
+	clipPreviewUserAgent = "Twitterbot/1.0"
 )
 
 var (
@@ -350,12 +353,29 @@ func writeClipBlocks(b *strings.Builder, blocks []clipBlock) {
 	}
 }
 
+// fetchWebPage downloads a page once as an ordinary browser. A page that
+// gets its text from JavaScript comes back empty; many such sites still
+// serve a page with the text and picture to link-preview crawlers, so a
+// page without any text is fetched a second time that way.
 func fetchWebPage(rawURL string) (*clipPage, error) {
+	page, err := fetchWebPageAs(rawURL, clipUserAgent)
+	if err != nil {
+		return nil, err
+	}
+	if len(page.blocks) == 0 && page.description == "" {
+		if alt, aerr := fetchWebPageAs(rawURL, clipPreviewUserAgent); aerr == nil && alt != nil && (len(alt.blocks) > 0 || alt.description != "") {
+			return alt, nil
+		}
+	}
+	return page, nil
+}
+
+func fetchWebPageAs(rawURL, userAgent string) (*clipPage, error) {
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", clipUserAgent)
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
 	resp, err := clipClient.Do(req)
 	if err != nil {

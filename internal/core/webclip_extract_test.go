@@ -1,6 +1,9 @@
 package core
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -214,5 +217,37 @@ func TestClipDescriptionNotDuplicated(t *testing.T) {
 	body = clipBodyHTML(nil, "", "https://example.com/a", page)
 	if !strings.Contains(body, "<p>ページの説明</p>") {
 		t.Errorf("description was dropped: %s", body)
+	}
+}
+
+// A page that only renders text with JavaScript comes back empty on the
+// first fetch. It is fetched again as a link preview, where sites such as X
+// serve the post text in og: tags.
+func TestFetchWebPagePreviewFallback(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/post", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.Header.Get("User-Agent") == clipUserAgent {
+			io.WriteString(w, `<!doctype html><html><head><title>X</title></head><body><div id="app"></div></body></html>`)
+			return
+		}
+		io.WriteString(w, `<!doctype html><html><head><title>山田 on X</title>
+<meta property="og:title" content="山田 (@yamada) on X">
+<meta property="og:description" content="今日のメモ">
+<meta property="og:image" content="https://example.com/media/pic.jpg">
+</head><body></body></html>`)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	page, err := fetchWebPage(ts.URL + "/post")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.title != "山田 (@yamada) on X" || page.description != "今日のメモ" {
+		t.Fatalf("title = %q, description = %q", page.title, page.description)
+	}
+	if len(page.images) != 1 || page.images[0].src != "https://example.com/media/pic.jpg" {
+		t.Fatalf("images = %+v", page.images)
 	}
 }
