@@ -6,20 +6,10 @@
 
   let { value, onChange }: Props = $props();
 
-  const choices: { value: 'compress' | 'original'; label: string; desc: string }[] = [
-    {
-      value: 'compress',
-      label: '自動で圧縮する（既定）',
-      desc: '長辺1920pxに収まるように縮小し、WebPなどに変換して保存し直します。アニメーションGIF・APNGとWebPはそのまま保存します。',
-    },
-    {
-      value: 'original',
-      label: '元の画質のまま添付する',
-      desc: '画像を変換せず、そのまま保存します。',
-    },
+  const choices: { value: 'compress' | 'original'; label: string }[] = [
+    { value: 'compress', label: '自動で圧縮（既定）' },
+    { value: 'original', label: '元の画質のまま' },
   ];
-
-  const current = $derived(choices.find((c) => c.value === value) ?? choices[0]);
 </script>
 
 <div class="field">
@@ -35,7 +25,6 @@
     {/each}
   </select>
 </div>
-<p class="hint">{current.desc}</p>
 
 <style>
   .field {
@@ -62,13 +51,6 @@
     color: var(--text);
     font-size: 12.5px;
     text-overflow: ellipsis;
-  }
-
-  .hint {
-    margin: 10px 0 0;
-    font-size: 12px;
-    line-height: 1.65;
-    color: var(--text-tertiary);
   }
 
   @media (max-width: 840px) {
