@@ -12,7 +12,6 @@
     TrashDetail,
     TrashEntry,
   } from '../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import type { UpdateStatus } from '../bindings/github.com/SousiOmine/Prisma/models';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import EditorPane from './lib/EditorPane.svelte';
   import LibraryDialog from './lib/LibraryDialog.svelte';
@@ -28,8 +27,13 @@
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
   import { applyAppearance, applySafeArea, resolvedDark, watchSystemTheme } from './lib/appearance';
+  import { pickAndroidFolder } from './lib/androidFolder';
   import { errorMessage } from './lib/format';
+  import { flattenNotebooks, notebookSubtreeIds } from './lib/notebooks';
+  import { latest } from './lib/seq';
+  import { createToast } from './lib/toast.svelte';
   import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
+  import { createUpdates } from './lib/update.svelte';
 
   let appState = $state<State | null>(null);
   let booting = $state(true);
@@ -52,8 +56,6 @@
   let trashBusy = $state(false);
   let selectedTrashName = $state('');
   let currentTrash = $state<TrashDetail | null>(null);
-  let trashListSeq = 0;
-  let trashOpenSeq = 0;
   let renameTarget = $state<FlatNotebook | null>(null);
   let renameBusy = $state(false);
 
@@ -71,15 +73,6 @@
     action: () => Promise<void>;
   } | null>(null);
   let confirmBusy = $state(false);
-  let toast = $state('');
-  let toastAction = $state.raw<{ label: string; run: () => Promise<void> | void } | null>(null);
-  let toastBusy = $state(false);
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
-
-  let update = $state<UpdateStatus | null>(null);
-  let updateDialogOpen = $state(false);
-  let updateRestarting = $state(false);
-  let updateUnsubscribe: (() => void) | undefined;
 
   let shareUnsubscribe: (() => void) | undefined;
   let sharedBusy = $state(false);
@@ -100,6 +93,21 @@
   } | null>(null);
   let settingsRef = $state.raw<{ back?: () => boolean } | null>(null);
 
+  // 非同期処理の結果を最新の要求のときだけ反映するための番号札。
+  const memoSeq = latest();
+  const listSeq = latest();
+  const trashListSeq = latest();
+  const trashOpenSeq = latest();
+  const appearanceSeq = latest();
+
+  const toast = createToast();
+  const showToast = toast.show;
+  const updates = createUpdates({
+    flush: () => editorRef?.flush?.(),
+    notify: showToast,
+    currentVersion: () => version,
+  });
+
   const libraries = $derived(appState?.libraries ?? []);
   const flatNotebooks = $derived.by((): FlatNotebook[] => flattenNotebooks(notebooks));
   const moveTarget = $derived.by(
@@ -112,35 +120,12 @@
     if (viewKind === 'unfiled') return '未分類';
     return 'すべてのメモ';
   });
-  const noticeUpdate = $derived(update && hasUpdate(update) ? update : null);
   const desktopPlatform = $derived(platform !== '' && platform !== 'android');
   const mobilePane = $derived(narrow ? (mobileNavOpen ? 'sidebar' : currentMemo || currentTrash ? 'editor' : 'list') : '');
 
-  function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
-    const byParent = new Map<string, NotebookInfo[]>();
-    for (const n of list) {
-      const key = n.parentId ?? '';
-      const arr = byParent.get(key);
-      if (arr) arr.push(n);
-      else byParent.set(key, [n]);
-    }
-    const cmp = (a: NotebookInfo, b: NotebookInfo) =>
-      a.sort - b.sort || a.name.localeCompare(b.name, 'ja');
-    const out: FlatNotebook[] = [];
-    const walk = (parent: string, depth: number) => {
-      const kids = (byParent.get(parent) ?? []).sort(cmp);
-      for (const k of kids) {
-        out.push({ ...k, depth });
-        walk(k.id, depth + 1);
-      }
-    };
-    walk('', 0);
-    return out;
-  }
-
   onMount(() => {
     void boot();
-    void initUpdates();
+    void updates.init();
     void fetchVersion();
     void refreshSafeArea();
     const mq = window.matchMedia('(max-width: 840px)');
@@ -177,7 +162,8 @@
     window.__prismaAndroidBack = androidBack;
     return () => {
       delete window.__prismaAndroidBack;
-      updateUnsubscribe?.();
+      toast.dispose();
+      updates.dispose();
       shareUnsubscribe?.();
       pairUnsubscribe?.();
       quitUnsubscribe?.();
@@ -215,8 +201,8 @@
       if (!confirmBusy) confirm = null;
       return 'handled';
     }
-    if (updateDialogOpen) {
-      if (!updateRestarting) updateDialogOpen = false;
+    if (updates.dialogOpen) {
+      updates.closeDialog();
       return 'handled';
     }
     if (pairRequests.length) {
@@ -286,63 +272,6 @@
     }
   }
 
-  const UPDATE_EVENT = 'prisma:update';
-  const updateVisibleStates = new Set(['available', 'downloading', 'verifying', 'installing', 'ready', 'error']);
-  const updateWorkingStates = new Set(['checking', 'available', 'downloading', 'verifying', 'installing']);
-
-  function hasUpdate(s: UpdateStatus | null): boolean {
-    return !!s && !!s.version && updateVisibleStates.has(s.state);
-  }
-
-  async function initUpdates() {
-    updateUnsubscribe = Events.On(UPDATE_EVENT, (event) => {
-      const next = event.data as UpdateStatus | null;
-      if (next && typeof next === 'object') update = next;
-    });
-    try {
-      update = await AppService.GetUpdateStatus();
-    } catch {
-      return;
-    }
-    // 起動直後は書き始めを妨げないよう、少し待ってから確認する。
-    setTimeout(() => {
-      void AppService.CheckForUpdates().catch(() => {});
-    }, 2500);
-  }
-
-  async function restartToUpdate() {
-    if (!update || update.state !== 'ready' || updateRestarting) return;
-    updateRestarting = true;
-    try {
-      await editorRef?.flush?.();
-      await AppService.RestartToUpdate();
-    } catch (err) {
-      updateRestarting = false;
-      showToast(errorMessage(err));
-    }
-  }
-
-  // 設定画面や「再試行」から呼ぶ、利用者が頼んだ更新確認。結果は update に
-  // 反映され、確認そのものに失敗したときは error として画面に出る。
-  async function checkUpdatesManually() {
-    if (update && (updateWorkingStates.has(update.state) || update.state === 'ready')) return;
-    const base: UpdateStatus = update ?? { currentVersion: version, state: 'idle', progress: 0 };
-    update = { ...base, state: 'checking', version: '', notes: '', publishedAt: '', size: 0, progress: 0, error: '' };
-    try {
-      await AppService.CheckForUpdatesManually();
-    } catch (err) {
-      update = { ...(update ?? base), state: 'error', error: errorMessage(err) };
-    }
-  }
-
-  function retryUpdate() {
-    void checkUpdatesManually();
-  }
-
-  function closeUpdateDialog() {
-    if (!updateRestarting) updateDialogOpen = false;
-  }
-
   async function boot() {
     try {
       appState = await AppService.GetState();
@@ -363,24 +292,34 @@
     }
   }
 
-  async function activateLibrary(id: string) {
-    activeLibraryId = id;
-    localStorage.setItem('prisma.lastLibrary', id);
-    viewKind = 'all';
-    viewNotebookId = '';
+  // ライブラリやビューを切り替えるときの、表示中の状態をまとめて捨てる。
+  // 進行中の読み込みは番号札を進めて無効にし、後から届いた結果を捨てる。
+  function resetViewState(opts: { kind?: ViewKind; notebookId?: string; clearMemos?: boolean; clearTrash?: boolean } = {}) {
+    viewKind = opts.kind ?? 'all';
+    viewNotebookId = opts.notebookId ?? '';
     searchQuery = '';
     selectedMemoId = '';
     currentMemo = null;
     notebooks = [];
-    memos = [];
-    trashEntries = [];
-    selectedTrashName = '';
-    currentTrash = null;
-    memoSeq++;
-    trashListSeq++;
-    trashOpenSeq++;
+    if (opts.clearMemos) memos = [];
+    if (opts.clearTrash) {
+      trashEntries = [];
+      selectedTrashName = '';
+      currentTrash = null;
+    }
+    memoSeq.invalidate();
+    listSeq.invalidate();
+    listLoading = false;
+    trashListSeq.invalidate();
+    trashOpenSeq.invalidate();
     renameTarget = null;
     renameBusy = false;
+  }
+
+  async function activateLibrary(id: string) {
+    activeLibraryId = id;
+    localStorage.setItem('prisma.lastLibrary', id);
+    resetViewState({ clearMemos: true, clearTrash: true });
     await refreshLibrary();
     flushPendingShare();
   }
@@ -418,20 +357,20 @@
     const lib = activeLibraryId;
     const id = selectedMemoId;
     if (!lib || !id || !currentMemo) return;
-    const seq = memoSeq;
+    const seq = memoSeq.peek();
     let d: MemoDetail | null;
     try {
       d = await AppService.GetMemo(lib, id);
     } catch (err) {
-      if (seq !== memoSeq || selectedMemoId !== id || lib !== activeLibraryId) return;
+      if (!memoSeq.isCurrent(seq) || selectedMemoId !== id || lib !== activeLibraryId) return;
       if (editorRef?.isDirty?.()) return;
-      memoSeq++;
+      memoSeq.invalidate();
       selectedMemoId = '';
       currentMemo = null;
       showToast('開いていたメモが見つからなくなりました');
       return;
     }
-    if (!d || seq !== memoSeq || selectedMemoId !== id || lib !== activeLibraryId) return;
+    if (!d || !memoSeq.isCurrent(seq) || selectedMemoId !== id || lib !== activeLibraryId) return;
     const cur = currentMemo;
     if (!cur || cur.id !== d.id) return;
     if (cur.updatedAt === d.updatedAt && cur.title === d.title && cur.bodyHtml === d.bodyHtml) return;
@@ -441,8 +380,6 @@
       showToast('別のウィンドウでこのメモが更新されました');
     }
   }
-
-  let listSeq = 0;
 
   async function loadNotebooks(): Promise<boolean> {
     const lib = activeLibraryId;
@@ -466,7 +403,7 @@
       memos = [];
       return;
     }
-    const seq = ++listSeq;
+    const seq = listSeq.begin();
     listLoading = true;
     try {
       const q = searchQuery.trim();
@@ -482,11 +419,11 @@
               : { notebookId: '', unfiled: false, includeSub: false };
         res = (await AppService.ListMemos(lib, filter)) ?? [];
       }
-      if (seq === listSeq) memos = res;
+      if (listSeq.isCurrent(seq)) memos = res;
     } catch (err) {
-      if (seq === listSeq) showToast(errorMessage(err));
+      if (listSeq.isCurrent(seq)) showToast(errorMessage(err));
     } finally {
-      if (seq === listSeq) listLoading = false;
+      if (listSeq.isCurrent(seq)) listLoading = false;
     }
   }
 
@@ -496,19 +433,19 @@
       trashEntries = [];
       return;
     }
-    const seq = ++trashListSeq;
+    const seq = trashListSeq.begin();
     trashLoading = true;
     try {
       const res = (await AppService.ListTrash(lib)) ?? [];
-      if (seq !== trashListSeq) return;
+      if (!trashListSeq.isCurrent(seq)) return;
       trashEntries = res;
       if (selectedTrashName && !res.some((e) => e.name === selectedTrashName)) {
         closeMobileTrash();
       }
     } catch (err) {
-      if (seq === trashListSeq) showToast(errorMessage(err));
+      if (trashListSeq.isCurrent(seq)) showToast(errorMessage(err));
     } finally {
-      if (seq === trashListSeq) trashLoading = false;
+      if (trashListSeq.isCurrent(seq)) trashLoading = false;
     }
   }
 
@@ -524,14 +461,14 @@
     if (name === selectedTrashName) return;
     const lib = activeLibraryId;
     if (!lib) return;
-    const seq = ++trashOpenSeq;
+    const seq = trashOpenSeq.begin();
     selectedTrashName = name;
     try {
       const d = await AppService.GetTrash(lib, name);
-      if (seq !== trashOpenSeq || selectedTrashName !== name) return;
+      if (!trashOpenSeq.isCurrent(seq) || selectedTrashName !== name) return;
       currentTrash = d;
     } catch (err) {
-      if (seq !== trashOpenSeq || selectedTrashName !== name) return;
+      if (!trashOpenSeq.isCurrent(seq) || selectedTrashName !== name) return;
       selectedTrashName = '';
       currentTrash = null;
       showToast(errorMessage(err));
@@ -539,7 +476,7 @@
   }
 
   function closeMobileTrash() {
-    trashOpenSeq++;
+    trashOpenSeq.invalidate();
     selectedTrashName = '';
     currentTrash = null;
   }
@@ -602,7 +539,7 @@
       confirmLabel: '空にする',
       action: async () => {
         await AppService.EmptyTrash(lib);
-        trashOpenSeq++;
+        trashOpenSeq.invalidate();
         selectedTrashName = '';
         currentTrash = null;
         trashEntries = [];
@@ -627,27 +564,14 @@
     if (libraryId !== activeLibraryId) {
       activeLibraryId = libraryId;
       localStorage.setItem('prisma.lastLibrary', libraryId);
-      clearToast();
-      searchQuery = '';
-      selectedMemoId = '';
-      currentMemo = null;
-      notebooks = [];
-      trashEntries = [];
-      selectedTrashName = '';
-      currentTrash = null;
-      renameTarget = null;
-      renameBusy = false;
-      viewKind = kind;
-      viewNotebookId = notebookId;
-      memoSeq++;
-      trashListSeq++;
-      trashOpenSeq++;
+      toast.clear();
+      resetViewState({ kind, notebookId, clearTrash: true });
       await refreshLibrary();
       return;
     }
     const nextTrash = kind === 'trash';
     if (nextTrash) {
-      memoSeq++;
+      memoSeq.invalidate();
       selectedMemoId = '';
       currentMemo = null;
       memoLoading = false;
@@ -665,22 +589,20 @@
     }
   }
 
-  let memoSeq = 0;
-
   async function selectMemo(id: string) {
     if (id === selectedMemoId) return;
-    const seq = ++memoSeq;
+    const seq = memoSeq.begin();
     await editorRef?.flush?.();
-    if (seq !== memoSeq) return;
+    if (!memoSeq.isCurrent(seq)) return;
     selectedMemoId = id;
     memoLoading = true;
     try {
       const d = await AppService.GetMemo(activeLibraryId, id);
-      if (seq === memoSeq && d) currentMemo = d;
+      if (memoSeq.isCurrent(seq) && d) currentMemo = d;
     } catch (err) {
       showToast(errorMessage(err));
     } finally {
-      if (seq === memoSeq) memoLoading = false;
+      if (memoSeq.isCurrent(seq)) memoLoading = false;
     }
   }
 
@@ -710,7 +632,7 @@
       await loadMemos();
       selectedMemoId = d.id;
       currentMemo = d;
-      memoSeq++;
+      memoSeq.invalidate();
       memoLoading = false;
       showToast('共有された内容をメモにしました');
       void loadNotebooks();
@@ -743,7 +665,7 @@
       memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
       selectedMemoId = d.id;
       currentMemo = d;
-      memoSeq++;
+      memoSeq.invalidate();
       memoLoading = false;
       focusTitleToken++;
       void loadNotebooks();
@@ -762,7 +684,7 @@
       memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
       selectedMemoId = d.id;
       currentMemo = d;
-      memoSeq++;
+      memoSeq.invalidate();
       memoLoading = false;
       showToast('メモのコピーを作成しました');
       void loadNotebooks();
@@ -799,24 +721,22 @@
     }
   }
 
-  let appearanceSeq = 0;
-
   async function changeAppearance(next: Appearance) {
-    const seq = ++appearanceSeq;
+    const seq = appearanceSeq.begin();
     const prev = appearance;
     appearance = next;
     try {
       const saved = await AppService.SetAppearance(next.theme, next.accent);
-      if (seq === appearanceSeq && saved) appearance = saved;
+      if (appearanceSeq.isCurrent(seq) && saved) appearance = saved;
     } catch (err) {
-      if (seq === appearanceSeq) appearance = prev;
+      if (appearanceSeq.isCurrent(seq)) appearance = prev;
       showToast(errorMessage(err));
     }
   }
 
   async function closeMobileEditor() {
     await editorRef?.flush?.();
-    memoSeq++;
+    memoSeq.invalidate();
     selectedMemoId = '';
     currentMemo = null;
   }
@@ -832,7 +752,7 @@
   }
 
   async function handleTrash(id: string) {
-    memoSeq++;
+    memoSeq.invalidate();
     const lib = activeLibraryId;
     try {
       await editorRef?.flush?.();
@@ -914,7 +834,7 @@
       }
       const openMemo = currentMemo;
       if (openMemo && openMemo.notebookId && !notebooks.some((n) => n.id === openMemo.notebookId)) {
-        memoSeq++;
+        memoSeq.invalidate();
         selectedMemoId = '';
         currentMemo = null;
         memoLoading = false;
@@ -925,25 +845,10 @@
     }
   }
 
-  function notebookSubtreeIds(rootId: string): Set<string> {
-    const ids = new Set<string>([rootId]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const n of notebooks) {
-        if (!ids.has(n.id) && ids.has(n.parentId ?? '')) {
-          ids.add(n.id);
-          changed = true;
-        }
-      }
-    }
-    return ids;
-  }
-
   async function deleteNotebook(nb: FlatNotebook) {
     const lib = activeLibraryId;
     if (!lib) return;
-    const affected = notebookSubtreeIds(nb.id);
+    const affected = notebookSubtreeIds(notebooks, nb.id);
     try {
       await editorRef?.flush?.();
       const count = await AppService.DeleteNotebook(lib, nb.id);
@@ -954,7 +859,7 @@
         searchQuery = '';
       }
       if (currentMemo && affected.has(currentMemo.notebookId)) {
-        memoSeq++;
+        memoSeq.invalidate();
         selectedMemoId = '';
         currentMemo = null;
         memoLoading = false;
@@ -976,7 +881,7 @@
         }
         const openMemo = currentMemo;
         if (openMemo && openMemo.notebookId && !notebooks.some((n) => n.id === openMemo.notebookId)) {
-          memoSeq++;
+          memoSeq.invalidate();
           selectedMemoId = '';
           currentMemo = null;
           memoLoading = false;
@@ -1012,10 +917,7 @@
             await activateLibrary(next.id);
           } else {
             activeLibraryId = '';
-            selectedMemoId = '';
-            currentMemo = null;
-            notebooks = [];
-            memos = [];
+            resetViewState({ clearMemos: true, clearTrash: true });
           }
         }
       },
@@ -1040,41 +942,6 @@
     appState = await AppService.GetState();
     showLibraryDialog = false;
     await activateLibrary(lib.id);
-  }
-
-  // Android は Wails のフォルダ選択ダイアログを使えないため、端末のフォルダ選択
-  // 画面を開き、選ばれたフォルダのパスを "prisma:library-folder" イベントで受け取る。
-  function pickAndroidFolder(): Promise<string | null> {
-    return new Promise((resolve, reject) => {
-      const wails = (window as unknown as { wails?: { pickLibraryFolder?: () => void } }).wails;
-      if (!wails || typeof wails.pickLibraryFolder !== 'function') {
-        reject(new Error('この端末ではフォルダを選べません'));
-        return;
-      }
-      let done = false;
-      let off: (() => void) | undefined;
-      off = Events.On('prisma:library-folder', (event) => {
-        if (done) return;
-        done = true;
-        off?.();
-        const data = event.data as { path?: unknown; cancelled?: unknown; error?: unknown } | null;
-        if (data && typeof data.path === 'string' && data.path) {
-          resolve(data.path);
-        } else if (data && data.cancelled) {
-          resolve(null);
-        } else {
-          const message = data && typeof data.error === 'string' ? data.error : '';
-          reject(new Error(message || 'フォルダを選べませんでした'));
-        }
-      });
-      try {
-        wails.pickLibraryFolder();
-      } catch (err) {
-        done = true;
-        off?.();
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
   }
 
   async function openExistingLibrary(): Promise<LibraryInfo | null> {
@@ -1125,65 +992,6 @@
         if (activeLibraryId) await refreshLibrary();
       })();
     }, 150);
-  }
-
-  let toastDeadline = 0;
-  let toastPaused = false;
-
-  function hideToast() {
-    toast = '';
-    toastAction = null;
-    toastBusy = false;
-    toastPaused = false;
-  }
-
-  function scheduleToastTimer(ms: number) {
-    clearTimeout(toastTimer);
-    toastDeadline = Date.now() + ms;
-    toastTimer = setTimeout(hideToast, ms);
-  }
-
-  function pauseToastTimer() {
-    if (!toast || toastPaused || toastBusy) return;
-    toastPaused = true;
-    clearTimeout(toastTimer);
-    toastDeadline = Math.max(0, toastDeadline - Date.now());
-  }
-
-  function resumeToastTimer() {
-    if (!toast || !toastPaused || toastBusy) return;
-    toastPaused = false;
-    scheduleToastTimer(Math.max(1500, toastDeadline));
-  }
-
-  function clearToast() {
-    clearTimeout(toastTimer);
-    hideToast();
-  }
-
-  function showToast(msg: string, action?: { label: string; run: () => Promise<void> | void }) {
-    clearTimeout(toastTimer);
-    toast = msg;
-    toastAction = action ?? null;
-    toastBusy = false;
-    toastPaused = false;
-    scheduleToastTimer(action ? 6000 : 3600);
-  }
-
-  async function runToastAction() {
-    const action = toastAction;
-    if (!action || toastBusy) return;
-    toastBusy = true;
-    toastPaused = false;
-    clearTimeout(toastTimer);
-    try {
-      await action.run();
-    } finally {
-      if (toastAction === action) {
-        toastBusy = false;
-        scheduleToastTimer(3600);
-      }
-    }
   }
 
   async function loadPlatform() {
@@ -1280,8 +1088,8 @@
       onCloseNav={() => (mobileNavOpen = false)}
     >
       {#snippet footer()}
-        {#if noticeUpdate}
-          <UpdateNotice update={noticeUpdate} onclick={() => (updateDialogOpen = true)} />
+        {#if updates.notice}
+          <UpdateNotice update={updates.notice} onclick={() => updates.openDialog()} />
         {/if}
       {/snippet}
     </Sidebar>
@@ -1365,14 +1173,14 @@
       dataDir={appState.dataDir}
       {version}
       canQuit={desktopPlatform}
-      {update}
+      update={updates.status}
       updatesSupported={desktopPlatform}
       android={platform === 'android'}
-      updateBusy={updateRestarting}
+      updateBusy={updates.restarting}
       onChange={changeAppearance}
       onQuit={requestQuit}
-      onCheckUpdate={() => void checkUpdatesManually()}
-      onRestartUpdate={() => void restartToUpdate()}
+      onCheckUpdate={() => void updates.checkManually()}
+      onRestartUpdate={() => void updates.restart()}
       onClose={() => (settingsOpen = false)}
     />
   {/if}
@@ -1419,13 +1227,13 @@
     />
   {/if}
 
-  {#if updateDialogOpen && update}
+  {#if updates.dialogOpen && updates.status}
     <UpdateDialog
-      {update}
-      busy={updateRestarting}
-      onRestart={restartToUpdate}
-      onRetry={retryUpdate}
-      onClose={closeUpdateDialog}
+      update={updates.status}
+      busy={updates.restarting}
+      onRestart={updates.restart}
+      onRetry={updates.retry}
+      onClose={updates.closeDialog}
     />
   {/if}
 
@@ -1438,26 +1246,26 @@
     />
   {/if}
 
-  {#if toast}
+  {#if toast.message}
     <div
       class="toast"
-      class:has-action={toastAction !== null}
+      class:has-action={toast.action !== null}
       role="group"
       aria-label="通知"
-      onmouseenter={pauseToastTimer}
-      onmouseleave={resumeToastTimer}
-      onfocusin={pauseToastTimer}
-      onfocusout={resumeToastTimer}
+      onmouseenter={toast.pause}
+      onmouseleave={toast.resume}
+      onfocusin={toast.pause}
+      onfocusout={toast.resume}
     >
-      <span role="status">{toast}</span>
-      {#if toastAction}
+      <span role="status">{toast.message}</span>
+      {#if toast.action}
         <button
           class="toast-action"
-          aria-busy={toastBusy}
-          onclick={runToastAction}
-          disabled={toastBusy}
+          aria-busy={toast.busy}
+          onclick={toast.runAction}
+          disabled={toast.busy}
         >
-          {toastBusy ? '処理中…' : toastAction.label}
+          {toast.busy ? '処理中…' : toast.action.label}
         </button>
       {/if}
     </div>

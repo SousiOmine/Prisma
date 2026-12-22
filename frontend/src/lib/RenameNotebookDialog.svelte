@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import Modal from './Modal.svelte';
   import { errorMessage } from './format';
 
   interface Props {
@@ -20,13 +21,6 @@
     inputEl?.select();
   });
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !busy) {
-      e.preventDefault();
-      onClose();
-    }
-  }
-
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     const next = name.trim();
@@ -43,62 +37,32 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<div
-  class="overlay"
-  role="presentation"
-  onclick={(e) => {
-    if (e.target === e.currentTarget && !busy) onClose();
-  }}
->
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rename-notebook-title">
-    <form onsubmit={submit}>
-      <h2 id="rename-notebook-title">ノートブックの名前を変更</h2>
-      <label class="field">
-        <span>名前</span>
-        <input
-          bind:this={inputEl}
-          bind:value={name}
-          maxlength="100"
-          autocomplete="off"
-          disabled={busy}
-        />
-      </label>
-      {#if error}
-        <p class="error" role="alert">{error}</p>
-      {/if}
-      <div class="actions">
-        <button type="button" class="ghost" onclick={onClose} disabled={busy}>キャンセル</button>
-        <button type="submit" class="primary" disabled={busy || !name.trim() || name.trim() === currentName.trim()}>
-          {busy ? '変更中…' : '変更'}
-        </button>
-      </div>
-    </form>
-  </div>
-</div>
+<Modal {busy} onClose={onClose} labelledby="rename-notebook-title">
+  <form onsubmit={submit}>
+    <h2 id="rename-notebook-title">ノートブックの名前を変更</h2>
+    <label class="field">
+      <span>名前</span>
+      <input
+        bind:this={inputEl}
+        bind:value={name}
+        maxlength="100"
+        autocomplete="off"
+        disabled={busy}
+      />
+    </label>
+    {#if error}
+      <p class="error" role="alert">{error}</p>
+    {/if}
+    <div class="actions">
+      <button type="button" class="ghost" onclick={onClose} disabled={busy}>キャンセル</button>
+      <button type="submit" class="primary" disabled={busy || !name.trim() || name.trim() === currentName.trim()}>
+        {busy ? '変更中…' : '変更'}
+      </button>
+    </div>
+  </form>
+</Modal>
 
 <style>
-  .overlay {
-    animation: overlay-in 0.16s ease-out;
-    position: fixed;
-    inset: 0;
-    z-index: 70;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: var(--overlay);
-  }
-
-  .dialog {
-    animation: dialog-in 0.22s var(--ease-out);
-    width: min(400px, 100%);
-    padding: 22px 22px 18px;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
   h2 {
     margin: 0 0 14px;
     font-size: 16px;

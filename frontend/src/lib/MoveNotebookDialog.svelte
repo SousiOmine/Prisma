@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Check, Folder, Inbox } from '@lucide/svelte';
+  import Modal from './Modal.svelte';
   import type { FlatNotebook } from './types';
 
   interface Props {
@@ -15,104 +16,67 @@
 
   let selected = $state<string | null>(null);
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !busy) {
-      e.preventDefault();
-      onCancel();
-    }
-  }
-
   function submit() {
     if (selected !== null) onMove(selected);
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<Modal {busy} onClose={onCancel} labelledby="move-title" describedby="move-message">
+  <h2 id="move-title">別のノートブックに移動</h2>
+  <p id="move-message">「{memoTitle || '無題'}」の移動先を選んでください。</p>
 
-<div
-  class="overlay"
-  role="presentation"
-  onclick={(e) => {
-    if (e.target === e.currentTarget && !busy) onCancel();
-  }}
->
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="move-title" aria-describedby="move-message">
-    <h2 id="move-title">別のノートブックに移動</h2>
-    <p id="move-message">「{memoTitle || '無題'}」の移動先を選んでください。</p>
+  <div class="destinations" role="listbox" aria-label="移動先のノートブック">
+    <button
+      class="destination"
+      class:selected={selected === ''}
+      role="option"
+      aria-selected={selected === ''}
+      disabled={currentNotebookId === '' || busy}
+      onclick={() => (selected = '')}
+    >
+      <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
+      <span class="dest-label">未分類</span>
+      {#if currentNotebookId === ''}
+        <span class="current">現在</span>
+      {:else if selected === ''}
+        <Check size={15} aria-hidden="true" />
+      {/if}
+    </button>
 
-    <div class="destinations" role="listbox" aria-label="移動先のノートブック">
+    {#each notebooks as nb (nb.id)}
       <button
-        class="destination"
-        class:selected={selected === ''}
+        class="destination indented"
+        class:selected={selected === nb.id}
+        style="--depth:{nb.depth}"
         role="option"
-        aria-selected={selected === ''}
-        disabled={currentNotebookId === '' || busy}
-        onclick={() => (selected = '')}
+        aria-selected={selected === nb.id}
+        disabled={currentNotebookId === nb.id || busy}
+        onclick={() => (selected = nb.id)}
       >
-        <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
-        <span class="dest-label">未分類</span>
-        {#if currentNotebookId === ''}
+        <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span class="dest-label">{nb.name}</span>
+        {#if currentNotebookId === nb.id}
           <span class="current">現在</span>
-        {:else if selected === ''}
+        {:else if selected === nb.id}
           <Check size={15} aria-hidden="true" />
         {/if}
       </button>
-
-      {#each notebooks as nb (nb.id)}
-        <button
-          class="destination indented"
-          class:selected={selected === nb.id}
-          style="--depth:{nb.depth}"
-          role="option"
-          aria-selected={selected === nb.id}
-          disabled={currentNotebookId === nb.id || busy}
-          onclick={() => (selected = nb.id)}
-        >
-          <Folder size={16} strokeWidth={1.9} aria-hidden="true" />
-          <span class="dest-label">{nb.name}</span>
-          {#if currentNotebookId === nb.id}
-            <span class="current">現在</span>
-          {:else if selected === nb.id}
-            <Check size={15} aria-hidden="true" />
-          {/if}
-        </button>
-      {/each}
-    </div>
-
-    {#if currentNotebookId === '' && notebooks.length === 0}
-      <p class="no-destination">移動先のノートブックはまだありません。</p>
-    {/if}
-
-    <div class="actions">
-      <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
-      <button class="primary" onclick={submit} disabled={selected === null || busy}>
-        {busy ? '移動中…' : '移動'}
-      </button>
-    </div>
+    {/each}
   </div>
-</div>
+
+  {#if currentNotebookId === '' && notebooks.length === 0}
+    <p class="no-destination">移動先のノートブックはまだありません。</p>
+  {/if}
+
+  <div class="actions">
+    <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
+    <button class="primary" onclick={submit} disabled={selected === null || busy}>
+      {busy ? '移動中…' : '移動'}
+    </button>
+  </div>
+</Modal>
 
 <style>
-  .overlay {
-    animation: overlay-in 0.16s ease-out;
-    position: fixed;
-    inset: 0;
-    z-index: 70;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: var(--overlay);
-  }
-
-  .dialog {
-    animation: dialog-in 0.22s var(--ease-out);
-    width: min(400px, 100%);
-    padding: 22px 22px 18px;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
   h2 {
     margin: 0 0 8px;
     font-size: 16px;

@@ -10,7 +10,7 @@ import (
 
 func TestAutostartPlistBodyIsWellFormed(t *testing.T) {
 	exe := "/Applications/Prisma & Co.app/Contents/MacOS/Prisma"
-	body := string(autostartPlistBody(autostartIdentifier, exe, []string{autostartFlag}))
+	body := string(autostartPlistBody(appIdentifier, exe, []string{autostartFlag}))
 	dec := xml.NewDecoder(strings.NewReader(body))
 	for {
 		_, err := dec.Token()
@@ -22,7 +22,7 @@ func TestAutostartPlistBodyIsWellFormed(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"<string>" + autostartIdentifier + "</string>",
+		"<string>" + appIdentifier + "</string>",
 		"<string>/Applications/Prisma &amp; Co.app/Contents/MacOS/Prisma</string>",
 		"<string>--autostart</string>",
 		"<key>RunAtLoad</key>",

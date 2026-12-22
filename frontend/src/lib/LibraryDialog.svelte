@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FolderOpen, Plus, X } from '@lucide/svelte';
+  import Modal from './Modal.svelte';
   import { errorMessage } from './format';
 
   interface Props {
@@ -43,84 +44,53 @@
       busy = false;
     }
   }
-
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !busy) {
-      e.preventDefault();
-      onClose();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<div
-  class="overlay"
-  role="presentation"
-  onclick={(e) => {
-    if (e.target === e.currentTarget && !busy) onClose();
-  }}
+<Modal
+  {busy}
+  onClose={onClose}
+  labelledby="library-dialog-title"
+  zIndex={60}
+  width="min(440px, 100%)"
+  padding="24px 24px 22px"
 >
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">
-    <button class="close" aria-label="閉じる" onclick={onClose} disabled={busy}>
-      <X size={16} />
+  <button class="close" aria-label="閉じる" onclick={onClose} disabled={busy}>
+    <X size={16} />
+  </button>
+
+  <h2 id="library-dialog-title">ライブラリを追加</h2>
+  <p class="caption">ライブラリは、メモを保存するフォルダです。複数登録できます。</p>
+
+  <section class="block">
+    <h3>既存のフォルダから</h3>
+    <p class="desc">
+      Prismaのライブラリが入ったフォルダ、または新しくライブラリにするフォルダを選びます。{#if android}最初に「すべてのファイルへのアクセス」を許可します。{/if}
+    </p>
+    <button class="outline" onclick={openExisting} disabled={busy}>
+      <FolderOpen size={16} /> フォルダを開く…
     </button>
+  </section>
 
-    <h2 id="library-dialog-title">ライブラリを追加</h2>
-    <p class="caption">ライブラリは、メモを保存するフォルダです。複数登録できます。</p>
+  <div class="or"><span>または</span></div>
 
-    <section class="block">
-      <h3>既存のフォルダから</h3>
-      <p class="desc">
-        Prismaのライブラリが入ったフォルダ、または新しくライブラリにするフォルダを選びます。{#if android}最初に「すべてのファイルへのアクセス」を許可します。{/if}
-      </p>
-      <button class="outline" onclick={openExisting} disabled={busy}>
-        <FolderOpen size={16} /> フォルダを開く…
+  <form class="block" onsubmit={create}>
+    <h3>新しく作る</h3>
+    <p class="desc">書類フォルダの Prisma の中にフォルダを作ります。</p>
+    <div class="row">
+      <input bind:value={name} placeholder="ライブラリ名" aria-label="ライブラリ名" disabled={busy} autocomplete="off" />
+      <button class="primary" type="submit" disabled={busy || !name.trim()}>
+        <Plus size={15} /> 作成
       </button>
-    </section>
+    </div>
+    <p class="hint" title={`${defaultParent}/${name.trim() || '…'}`}>{defaultParent}/{name.trim() || '…'}</p>
+  </form>
 
-    <div class="or"><span>または</span></div>
-
-    <form class="block" onsubmit={create}>
-      <h3>新しく作る</h3>
-      <p class="desc">書類フォルダの Prisma の中にフォルダを作ります。</p>
-      <div class="row">
-        <input bind:value={name} placeholder="ライブラリ名" aria-label="ライブラリ名" disabled={busy} autocomplete="off" />
-        <button class="primary" type="submit" disabled={busy || !name.trim()}>
-          <Plus size={15} /> 作成
-        </button>
-      </div>
-      <p class="hint" title={`${defaultParent}/${name.trim() || '…'}`}>{defaultParent}/{name.trim() || '…'}</p>
-    </form>
-
-    {#if error}
-      <p class="error" role="alert">{error}</p>
-    {/if}
-  </div>
-</div>
+  {#if error}
+    <p class="error" role="alert">{error}</p>
+  {/if}
+</Modal>
 
 <style>
-  .overlay {
-    animation: overlay-in 0.16s ease-out;
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: var(--overlay);
-  }
-
-  .dialog {
-    animation: dialog-in 0.22s var(--ease-out);
-    position: relative;
-    width: min(440px, 100%);
-    padding: 24px 24px 22px;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
   .close {
     position: absolute;
     top: 14px;

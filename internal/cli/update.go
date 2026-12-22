@@ -19,14 +19,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SousiOmine/Prisma/internal/release"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 	"golang.org/x/mod/semver"
 )
 
 const (
-	updateRepository    = "SousiOmine/Prisma"
-	updateChecksumAsset = "SHA256SUMS"
 	// updateCheckInterval is how long a recorded check is trusted before a
 	// command looks for a new release again. It matches the app's 6-hour
 	// update check interval.
@@ -165,8 +164,8 @@ func matchCLIAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int {
 
 func newUpdateProvider() (*github.Provider, error) {
 	cfg := github.Config{
-		Repository:    updateRepository,
-		ChecksumAsset: updateChecksumAsset,
+		Repository:    release.Repository,
+		ChecksumAsset: release.ChecksumAsset,
 		AssetMatcher:  matchCLIAsset,
 	}
 	if base := strings.TrimSpace(os.Getenv("PRISMA_UPDATE_API_BASE")); base != "" {

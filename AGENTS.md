@@ -63,9 +63,9 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 ## 構成と約束
 
 - `main.go` が Wails の起動。`appservice.go` の `AppService` が唯一の Wails サービスで、公開メソッドがバインディングになる。
-- ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` が持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
+- ロジックは `internal/`、画面は `frontend/src/`。`frontend/bindings/` は生成物なので触らない。状態は `App.svelte` と `frontend/src/lib/` の小さな状態・ヘルパーモジュールが持ち、子は props とコールバックだけを受け取る。`EditorPane` がエディタと保存を持ち `flush()` を export する。画面の文字は日本語。
 - Go は標準スタイルでエラーは日本語。SQL は明示的に書き、`internal/store` 以外から触らない。TypeScript は strict、Svelte 5 の runes、CSS はトークンだけを使う。
-- 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
+- 変更したら `go test ./internal/...`、`go test -tags gtk3 .`、`cd frontend && bun run check && bun run test`、`wails3 build EXTRA_TAGS=gtk3` を通す。画面の変更は起動して確認する。GTK 4.10 未満の Linux では gtk3 タグを使う。
 - CLI を変えたら `go test ./internal/cli/... ./internal/htmlmd/... ./internal/memocheck/...` と `go build ./cmd/prisma` も通す。
 - Android は `wails3 task android:build` でデバッグビルド、`wails3 task android:package:fat` で arm64 と x86_64 の release APK を `bin/prisma.apk` に作る。ANDROID_HOME、NDK、JDK 17 以上が要る。Android では端末設定・索引・ライブラリをアプリ専用領域に置き、自動更新は行わない。既存のフォルダを開くときは Wails のダイアログを使わず、`WailsJSBridge.pickLibraryFolder()` から端末のフォルダ選択画面（`ACTION_OPEN_DOCUMENT_TREE`）を開き、結果を `prisma:library-folder` イベントで受け取ってツリー URI のパスを `AppService.AddLibrary` に渡す。パスで読み書きするため Android 11 以上では `MANAGE_EXTERNAL_STORAGE` を許可してもらう。共有ストレージは inotify が届かないので、Android では 3 秒ごとの再スキャンで外部の変更に追いつく。戻る操作は `OnBackPressedDispatcher` に登録したコールバックで受け、`window.__prismaAndroidBack()` が `handled` を返す間は消費する。Android 16 では `onBackPressed()` が呼ばれないため、オーバーライドで実装しない。
 - 環境変数は `PRISMA_CONFIG_DIR`、`PRISMA_DATA_DIR`、`PRISMA_LIBRARY_DIR`、`PRISMA_UPDATE_API_BASE`。`PRISMA_INSTALL_API_BASE` と `PRISMA_INSTALL_DOWNLOAD_BASE` は `install.sh` の取得先を差し替える検証用。バインディング再生成は `wails3 generate bindings -ts -i -clean=true -f "-tags gtk3"`。

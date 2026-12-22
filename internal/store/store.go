@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 	_ "modernc.org/sqlite"
@@ -438,6 +439,54 @@ func Normalize(s string) string {
 	return strings.ToLower(norm.NFKC.String(s))
 }
 
+// normSpan is the half-open rune range of the original text that produced one
+// normalized rune. The fields are int32 so that the table stays small for
+// long bodies: one span per normalized rune rather than per input byte.
+type normSpan struct {
+	start int32
+	end   int32
+}
+
+// normalizeWithSpans returns Normalize(s) together with, for every rune of the
+// normalized result, the range of original runes it came from. NFKC can merge
+// or split runes (half-width kana plus a voiced mark become one rune, a
+// ligature becomes several), so matching positions in the normalized text
+// cannot be used directly to slice the original text. Mapping whole
+// normalization segments keeps combining sequences intact.
+func normalizeWithSpans(s string) (string, []normSpan) {
+	var out strings.Builder
+	out.Grow(len(s))
+	// The spans have one entry per rune of the normalized text, which is
+	// close to the rune count of the input (NFKC may expand a few ligatures,
+	// so append still grows the slice when needed). Sizing by bytes would
+	// reserve three or four times too much for Japanese text.
+	spans := make([]normSpan, 0, utf8.RuneCountInString(s))
+
+	var it norm.Iter
+	it.InitString(norm.NFKC, s)
+	prevByte, origRune, pendingRunes := 0, 0, 0
+	for !it.Done() {
+		chunk := it.Next()
+		out.Write(chunk)
+		pendingRunes += utf8.RuneCount(chunk)
+		endByte := it.Pos()
+		if endByte == prevByte {
+			// A multi-segment decomposition reports its pieces before it
+			// consumes the source rune. Hold them until the source range is
+			// known so every piece maps to that rune.
+			continue
+		}
+		origEnd := origRune + utf8.RuneCountInString(s[prevByte:endByte])
+		span := normSpan{start: int32(origRune), end: int32(origEnd)}
+		for range pendingRunes {
+			spans = append(spans, span)
+		}
+		prevByte, origRune, pendingRunes = endByte, origEnd, 0
+	}
+	// strings.ToLower maps runes one-to-one, so the spans stay aligned.
+	return strings.ToLower(out.String()), spans
+}
+
 // Search finds memos containing every whitespace-separated term of query in
 // the title or body. Title matches rank first. Matching happens in Go on
 // NFKC-normalized text so that Japanese needs no tokenizer.
@@ -521,6 +570,92 @@ func (s *Store) Search(query string, limit int) ([]SearchHit, error) {
 	return out, nil
 }
 
+// Snippet window sizes. A snippet shows a little context before the match and
+// never more than snippetMaxRunes runes of body text, so a very long search
+// term cannot make a list row unbounded.
+const (
+	snippetBefore   = 30
+	snippetWidth    = 140
+	snippetMaxRunes = 200
+)
+
+// spanGroup is a rune range of the original text that one normalized segment
+// produced. Only ranges spanning more than one original rune matter when a
+// window boundary has to be snapped, so contextSnippet keeps just those.
+type spanGroup struct {
+	start int32
+	end   int32
+}
+
+// multiRuneSpans collects the spans that cover more than one original rune, in
+// order and deduplicated. Spans are produced in original-text order, so the
+// result is sorted and small even for a long body, which lets callers test a
+// rune boundary with a binary search instead of building a map of every span
+// edge for each hit.
+func multiRuneSpans(spans []normSpan) []spanGroup {
+	var out []spanGroup
+	for i, sp := range spans {
+		if sp.end-sp.start <= 1 {
+			continue
+		}
+		if i > 0 && sp == spans[i-1] {
+			continue // several normalized runes came from the same range
+		}
+		out = append(out, spanGroup{start: sp.start, end: sp.end})
+	}
+	return out
+}
+
+// snapStartBack moves a window start back to the start of the multi-rune
+// cluster that contains it, so a snippet never begins inside a base letter and
+// its combining mark.
+func snapStartBack(pos int, groups []spanGroup) int {
+	i := sort.Search(len(groups), func(i int) bool { return int(groups[i].start) >= pos })
+	if i > 0 && pos < int(groups[i-1].end) {
+		return int(groups[i-1].start)
+	}
+	return pos
+}
+
+// snapEndForward moves a window end forward to the end of the multi-rune
+// cluster that contains it.
+func snapEndForward(pos int, groups []spanGroup) int {
+	i := sort.Search(len(groups), func(i int) bool { return int(groups[i].end) > pos })
+	if i < len(groups) && pos > int(groups[i].start) && pos < int(groups[i].end) {
+		return int(groups[i].end)
+	}
+	return pos
+}
+
+// runeRange returns the runes [start, end) of s as a string. It walks the
+// string instead of converting the whole body to []rune, so a snippet only
+// allocates its own window. Invalid bytes inside the window become U+FFFD, as
+// a []rune conversion would, so the snippet stays valid UTF-8.
+func runeRange(s string, start, end int) string {
+	if start < 0 {
+		start = 0
+	}
+	if end <= start {
+		return ""
+	}
+	byteStart, byteEnd := len(s), len(s)
+	r := 0
+	for i := range s {
+		if r == start {
+			byteStart = i
+		}
+		if r == end {
+			byteEnd = i
+			break
+		}
+		r++
+	}
+	if byteStart >= byteEnd {
+		return ""
+	}
+	return string([]rune(s[byteStart:byteEnd]))
+}
+
 // contextSnippet returns a short piece of body text around the first matched
 // term. When no term occurs in the body it falls back to the beginning.
 func contextSnippet(body string, terms []string) string {
@@ -528,36 +663,87 @@ func contextSnippet(body string, terms []string) string {
 	if body == "" {
 		return ""
 	}
-	lower := Normalize(body)
-	pos := -1
+	lower, spans := normalizeWithSpans(body)
+	pos, termLen := -1, 0
 	for _, t := range terms {
+		if t == "" {
+			continue
+		}
 		if i := strings.Index(lower, t); i >= 0 && (pos < 0 || i < pos) {
-			pos = i
+			pos, termLen = i, len(t)
 		}
 	}
-	runes := []rune(body)
 	if pos < 0 {
 		return memo.Snippet(body, 140)
 	}
-	// Normalization can change byte lengths, so use the normalized prefix's
-	// rune count as an approximation of the match position.
-	at := len([]rune(lower[:pos]))
-	if at > len(runes) {
-		at = len(runes)
+	normStart := utf8.RuneCountInString(lower[:pos])
+	normEnd := normStart + utf8.RuneCountInString(lower[pos:pos+termLen])
+	if normStart >= len(spans) || len(spans) != utf8.RuneCountInString(lower) {
+		return memo.Snippet(body, 140)
 	}
-	start := at - 30
-	if start < 0 {
-		start = 0
+	if normEnd > len(spans) {
+		normEnd = len(spans)
 	}
-	end := start + 140
-	if end > len(runes) {
-		end = len(runes)
+	runeCount := utf8.RuneCountInString(body)
+	matchStart := int(spans[normStart].start)
+	matchEnd := int(spans[normEnd-1].end)
+	if matchStart < 0 {
+		matchStart = 0
 	}
-	snippet := strings.TrimSpace(string(runes[start:end]))
+	if matchStart > runeCount {
+		matchStart = runeCount
+	}
+	if matchEnd > runeCount {
+		matchEnd = runeCount
+	}
+	if matchEnd < matchStart {
+		matchEnd = matchStart
+	}
+
+	var start, end int
+	if matchEnd-matchStart >= snippetWidth {
+		// A match longer than the window gets the window to itself so it is
+		// never cut in the middle, up to snippetMaxRunes: a huge match is
+		// shortened like any other snippet.
+		start = matchStart
+		end = matchStart + snippetMaxRunes
+		if end > matchEnd {
+			end = matchEnd
+		}
+		if end > runeCount {
+			end = runeCount
+		}
+	} else {
+		start = matchStart - snippetBefore
+		if start < 0 {
+			start = 0
+		}
+		end = start + snippetWidth
+		if end < matchEnd {
+			end = matchEnd
+			start = end - snippetWidth
+			if start < 0 {
+				start = 0
+			}
+		}
+		if end > runeCount {
+			end = runeCount
+			start = end - snippetWidth
+			if start < 0 {
+				start = 0
+			}
+		}
+	}
+	// Never start or end the window inside a rune cluster that normalization
+	// treats as a unit (for example a base letter plus a combining mark).
+	groups := multiRuneSpans(spans)
+	start = snapStartBack(start, groups)
+	end = snapEndForward(end, groups)
+	snippet := strings.TrimSpace(runeRange(body, start, end))
 	if start > 0 {
 		snippet = "…" + snippet
 	}
-	if end < len(runes) {
+	if end < runeCount {
 		snippet += "…"
 	}
 	return snippet

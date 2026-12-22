@@ -48,11 +48,10 @@ type WebClip struct {
 
 // Settings is the content of the device settings file.
 type Settings struct {
-	Version       int          `json:"version"`
-	Libraries     []LibraryRef `json:"libraries"`
-	LastLibraryID string       `json:"lastLibraryId,omitempty"`
-	Appearance    Appearance   `json:"appearance"`
-	WebClip       WebClip      `json:"webClip"`
+	Version    int          `json:"version"`
+	Libraries  []LibraryRef `json:"libraries"`
+	Appearance Appearance   `json:"appearance"`
+	WebClip    WebClip      `json:"webClip"`
 	// Autostart is the login autostart preference. Nil means the default,
 	// which is on, so settings files written before this field keep working.
 	Autostart *bool `json:"autostart,omitempty"`

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"runtime"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -15,16 +14,16 @@ import (
 // Calling Focus from here after activation completes mirrors the deferred
 // focus fix in wailsapp/wails#6596 until Wails includes it.
 func (s *AppService) scheduleWindowsFocusRefresh(win *application.WebviewWindow) {
-	if runtime.GOOS != "windows" || win == nil {
+	if !isWindows() || win == nil {
 		return
 	}
-	s.refocusMu.Lock()
-	if time.Since(s.lastRefocus) < 400*time.Millisecond {
-		s.refocusMu.Unlock()
+	s.focus.mu.Lock()
+	if time.Since(s.focus.last) < 400*time.Millisecond {
+		s.focus.mu.Unlock()
 		return
 	}
-	s.lastRefocus = time.Now()
-	s.refocusMu.Unlock()
+	s.focus.last = time.Now()
+	s.focus.mu.Unlock()
 	time.AfterFunc(40*time.Millisecond, func() {
 		if win.IsFocused() {
 			win.Focus()

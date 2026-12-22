@@ -498,3 +498,415 @@ a {
 .editor-content .ProseMirror-gapcursor:after {
   border-top-color: var(--text);
 }
+
+/* ------------------------------------------------------------------ */
+/* Note list / trash list panes (ListPane, ListRow). Shared by         */
+/* NoteList.svelte and TrashList.svelte.                               */
+/* ------------------------------------------------------------------ */
+
+.list-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 20px 14px 8px 18px;
+}
+
+/* ごみ箱の見出しは下の余白を少し広く取る。 */
+.trash-list .list-head {
+  padding: 20px 14px 12px 18px;
+}
+
+.list-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-menu-btn {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -2px;
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.list-menu-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.list-menu-btn:active {
+  transform: scale(0.9);
+}
+
+.list-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-count {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.list-head-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.list-new-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition: background 0.12s ease, transform 0.08s ease;
+}
+
+.list-new-btn:hover {
+  background: var(--accent-hover);
+}
+
+.list-new-btn:active {
+  transform: scale(0.95);
+}
+
+.list-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.list-empty-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent-ink);
+}
+
+.list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin: 4px 14px 10px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--bg-field);
+  color: var(--text-tertiary);
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.list-search:focus-within {
+  background: var(--bg);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.list-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.list-search-clear {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.list-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 20px;
+}
+
+/* コンテキストメニュー（Sidebar / NoteList / TrashList で共有）。 */
+
+.ctx-trigger {
+  display: block;
+  width: 100%;
+}
+
+.ctx-menu {
+  z-index: 60;
+  animation: menu-in 0.16s var(--ease-out);
+  min-width: 208px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+}
+
+.ctx-menu.compact {
+  min-width: 196px;
+}
+
+.ctx-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text);
+  user-select: none;
+}
+
+.ctx-menu-item[data-highlighted] {
+  background: var(--bg-hover);
+}
+
+.ctx-menu-item.danger {
+  color: var(--accent-ink);
+}
+
+.ctx-menu-item svg {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.ctx-menu-separator {
+  height: 1px;
+  margin: 4px 7px;
+  background: var(--border);
+}
+
+/* 一覧の行（NoteList / TrashList で共有）。 */
+
+.list-row {
+  display: block;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 10px 12px 11px;
+  border-radius: 11px;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.list-row:hover {
+  background: var(--bg-hover);
+}
+
+.list-row:active {
+  transform: scale(0.992);
+}
+
+.list-row.selected,
+.list-row.selected:hover {
+  background: var(--bg-active);
+}
+
+.list-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.list-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-row-title.untitled {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.list-row-date {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.list-row-snippet {
+  display: -webkit-box;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.list-row-origin {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.list-row-origin svg {
+  flex-shrink: 0;
+}
+
+.list-row-origin span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 46px 22px 20px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.list-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--bg-plain);
+}
+
+.list-empty p {
+  margin: 0;
+}
+
+.list-empty-hint {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  opacity: 0.8;
+}
+
+.list-new-fab {
+  display: none;
+}
+
+@media (max-width: 840px) {
+  .list-pane {
+    border-right: none;
+  }
+
+  .list-head {
+    gap: 6px;
+    padding: 14px 10px 8px 12px;
+  }
+
+  .trash-list .list-head {
+    padding: 14px 10px 10px 12px;
+  }
+
+  .list-search {
+    margin: 4px 10px 10px;
+  }
+
+  .list-scroll {
+    padding: 2px 6px 20px;
+  }
+}
+
+/* 縦画面のスマホ表示では新規メモの＋を押しやすい右下に置く。 */
+@media (max-width: 840px) and (orientation: portrait) {
+  .list-head-actions .list-new-btn {
+    display: none;
+  }
+
+  .list-new-fab {
+    position: absolute;
+    right: 18px;
+    bottom: 20px;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+    transition: background 0.12s ease, transform 0.12s ease;
+    animation: fab-in 0.24s var(--ease-out);
+  }
+
+  .list-new-fab:hover {
+    background: var(--accent-hover);
+  }
+
+  .list-new-fab:active {
+    transform: scale(0.92);
+  }
+
+  .note-list .list-scroll {
+    padding-bottom: 96px;
+  }
+}
+
+@keyframes fab-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

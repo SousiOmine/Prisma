@@ -153,11 +153,100 @@ type Core struct {
 	mu   sync.Mutex
 	dev  *device.Device
 	open map[string]*openedLibrary
+	// closed is set by Close under mu. Every entry point that touches an
+	// opened index checks it so background work (the file watcher, a web
+	// clip downloading images) cannot use a store that Close already closed.
+	closed bool
+}
+
+// errClosed rejects work on a Core after Close. Callers stop the app right
+// after Close, so this only guards work that was already in flight.
+var errClosed = errors.New("Prisma は終了しました")
+
+// checkOpenLocked reports whether the core still accepts work. It must be
+// called with c.mu held.
+func (c *Core) checkOpenLocked() error {
+	if c.closed {
+		return errClosed
+	}
+	return nil
 }
 
 type openedLibrary struct {
 	lib   *vault.Library
 	store *store.Store
+}
+
+// getMemoRowLocked returns the index row for memoID and reports a missing
+// memo with the user-facing message while matching ErrNotFound.
+func getMemoRowLocked(op *openedLibrary, memoID string) (*store.MemoRow, error) {
+	row, err := op.store.GetMemo(memoID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, notFoundError("メモが見つかりません")
+		}
+		return nil, err
+	}
+	return row, nil
+}
+
+// rowFromDoc builds the index row of a newly written memo file.
+func rowFromDoc(doc *memo.Document, relPath, notebookID string, stat vault.FileStat) store.MemoRow {
+	tags := doc.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	return store.MemoRow{
+		ID:         doc.ID,
+		RelPath:    relPath,
+		NotebookID: notebookID,
+		Title:      doc.Title,
+		BodyText:   memo.PlainText(doc.BodyHTML),
+		Tags:       tags,
+		CreatedAt:  memo.FormatTime(doc.CreatedAt),
+		UpdatedAt:  memo.FormatTime(doc.UpdatedAt),
+		FileMtime:  stat.ModTime,
+		FileSize:   stat.Size,
+	}
+}
+
+// applyDocToRow updates an existing index row with a document written to its
+// file. The row keeps its identity, path, notebook and creation time.
+func applyDocToRow(row *store.MemoRow, doc *memo.Document, stat vault.FileStat) {
+	row.Title = doc.Title
+	row.BodyText = memo.PlainText(doc.BodyHTML)
+	row.Tags = doc.Tags
+	if row.Tags == nil {
+		row.Tags = []string{}
+	}
+	row.UpdatedAt = memo.FormatTime(doc.UpdatedAt)
+	row.FileMtime = stat.ModTime
+	row.FileSize = stat.Size
+}
+
+// createMemoLocked writes doc as a new memo file, updates the index and
+// returns the row and detail. It must be called with c.mu held.
+func createMemoLocked(op *openedLibrary, libraryID, notebookID, relPath string, doc *memo.Document) (*store.MemoRow, *MemoDetail, error) {
+	stat, err := op.lib.WriteMemo(relPath, doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	row := rowFromDoc(doc, relPath, notebookID, stat)
+	if err := op.store.UpsertMemo(row); err != nil {
+		return nil, nil, err
+	}
+	d := detailFrom(&row, libraryID, doc)
+	return &row, &d, nil
+}
+
+// attachmentSrcFor returns the relative path from a memo folder (notebookRel,
+// "" for the library root) to an attachment stored under .prisma/attachments.
+func attachmentSrcFor(notebookRel, name string) string {
+	depth := 0
+	if notebookRel != "" {
+		depth = strings.Count(notebookRel, "/") + 1
+	}
+	return strings.Repeat("../", depth) + vault.PrismaDirName + "/" + vault.AttachmentsDirName + "/" + name
 }
 
 // New opens the device settings. No library is scanned until it is needed.
@@ -174,10 +263,11 @@ func New() (*Core, error) {
 	return &Core{dev: dev, open: make(map[string]*openedLibrary)}, nil
 }
 
-// Close closes every open index.
+// Close closes every open index. The core refuses further work afterwards.
 func (c *Core) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.closed = true
 	for _, op := range c.open {
 		op.store.Close()
 	}
@@ -201,7 +291,26 @@ func DefaultLibraryParent() string {
 func (c *Core) State() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return State{Libraries: []LibraryInfo{}}
+	}
 	return c.stateLocked()
+}
+
+// forEachLibraryLocked opens each registered library in order and calls fn
+// with its folder and the opened library. lib is nil when the folder cannot
+// be opened, so callers can handle missing libraries. Returning false from fn
+// stops the iteration. It must be called with c.mu held.
+func (c *Core) forEachLibraryLocked(fn func(folder string, lib *vault.Library) bool) {
+	for _, ref := range c.dev.Settings.Libraries {
+		lib, err := vault.Open(ref.Path)
+		if err != nil {
+			lib = nil
+		}
+		if !fn(ref.Path, lib) {
+			return
+		}
+	}
 }
 
 func (c *Core) stateLocked() State {
@@ -212,18 +321,19 @@ func (c *Core) stateLocked() State {
 		DefaultLibraryParent: DefaultLibraryParent(),
 		Appearance:           appearanceFrom(c.dev.Settings.Appearance),
 	}
-	for _, ref := range c.dev.Settings.Libraries {
-		info := LibraryInfo{Path: ref.Path}
-		if lib, err := vault.Open(ref.Path); err == nil {
+	c.forEachLibraryLocked(func(folder string, lib *vault.Library) bool {
+		info := LibraryInfo{Path: folder}
+		if lib != nil {
 			info.ID = lib.Meta.ID
 			info.Name = lib.Meta.Name
 		} else {
-			info.ID = missingID(ref.Path)
-			info.Name = filepath.Base(ref.Path)
+			info.ID = missingID(folder)
+			info.Name = filepath.Base(folder)
 			info.Missing = true
 		}
 		st.Libraries = append(st.Libraries, info)
-	}
+		return true
+	})
 	return st
 }
 
@@ -240,6 +350,9 @@ func (c *Core) AddLibrary(folder string) (*LibraryInfo, error) {
 }
 
 func (c *Core) addLibraryLocked(folder string) (*LibraryInfo, error) {
+	if err := c.checkOpenLocked(); err != nil {
+		return nil, err
+	}
 	folder = strings.TrimSpace(folder)
 	if folder == "" {
 		return nil, errors.New("フォルダが指定されていません")
@@ -250,7 +363,7 @@ func (c *Core) addLibraryLocked(folder string) (*LibraryInfo, error) {
 	}
 	st, err := os.Stat(abs)
 	if err != nil || !st.IsDir() {
-		return nil, fmt.Errorf("フォルダが見つかりません: %s", abs)
+		return nil, notFoundError(fmt.Sprintf("フォルダが見つかりません: %s", abs))
 	}
 
 	var lib *vault.Library
@@ -309,6 +422,9 @@ func samePath(a, b string) bool {
 func (c *Core) CreateLibrary(name string) (*LibraryInfo, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return nil, err
+	}
 	name = strings.TrimSpace(name)
 	if err := vault.ValidateName(name); err != nil {
 		return nil, err
@@ -335,6 +451,9 @@ func (c *Core) CreateLibrary(name string) (*LibraryInfo, error) {
 func (c *Core) RemoveLibrary(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return err
+	}
 	for i, ref := range c.dev.Settings.Libraries {
 		if lib, err := vault.Open(ref.Path); err == nil && lib.Meta.ID == id {
 			if op, ok := c.open[id]; ok {
@@ -345,26 +464,26 @@ func (c *Core) RemoveLibrary(id string) error {
 			return c.dev.Save()
 		}
 	}
-	return errors.New("ライブラリが見つかりません")
+	return notFoundError("ライブラリが見つかりません")
 }
 
 func (c *Core) ensureOpenLocked(id string) (*openedLibrary, error) {
+	if err := c.checkOpenLocked(); err != nil {
+		return nil, err
+	}
 	if op, ok := c.open[id]; ok {
 		return op, nil
 	}
 	var found *vault.Library
-	for _, ref := range c.dev.Settings.Libraries {
-		lib, err := vault.Open(ref.Path)
-		if err != nil {
-			continue
+	c.forEachLibraryLocked(func(_ string, lib *vault.Library) bool {
+		if lib == nil || lib.Meta.ID != id {
+			return true
 		}
-		if lib.Meta.ID == id {
-			found = lib
-			break
-		}
-	}
+		found = lib
+		return false
+	})
 	if found == nil {
-		return nil, errors.New("ライブラリが見つかりません")
+		return nil, notFoundError("ライブラリが見つかりません")
 	}
 	dbPath := filepath.Join(c.dev.DataDir, "index", id+".sqlite")
 	st, err := store.Open(dbPath)
@@ -380,6 +499,9 @@ func (c *Core) ensureOpenLocked(id string) (*openedLibrary, error) {
 func (c *Core) SetAppearance(theme, accent string) (Appearance, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return Appearance{}, err
+	}
 	a, err := normalizeAppearance(device.Appearance{Theme: theme, Accent: accent})
 	if err != nil {
 		return Appearance{}, err
@@ -667,11 +789,8 @@ func (c *Core) GetMemo(libraryID, memoID string) (*MemoDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
 	doc, err := op.lib.ReadMemo(row.RelPath)
@@ -702,43 +821,19 @@ func (c *Core) CreateMemo(libraryID, notebookID string) (*MemoDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	notebookRel := ""
-	if notebookID != "" {
-		rows, err := op.store.Notebooks()
-		if err != nil {
-			return nil, err
-		}
-		found := false
-		for _, n := range rows {
-			if n.ID == notebookID {
-				notebookRel = n.RelPath
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, errors.New("ノートブックが見つかりません")
-		}
+	notebookRel, err := notebookRelFor(op, notebookID)
+	if err != nil {
+		return nil, err
 	}
 	now := time.Now()
 	id := uuidv7.NewAt(now)
 	doc := memo.New(id, now)
 	rel := vault.MemoRelPath(notebookRel, id)
-	stat, err := op.lib.WriteMemo(rel, doc)
+	_, d, err := createMemoLocked(op, libraryID, notebookID, rel, doc)
 	if err != nil {
 		return nil, err
 	}
-	row := store.MemoRow{
-		ID: id, RelPath: rel, NotebookID: notebookID, Title: "",
-		BodyText: "", Tags: []string{},
-		CreatedAt: memo.FormatTime(doc.CreatedAt), UpdatedAt: memo.FormatTime(doc.UpdatedAt),
-		FileMtime: stat.ModTime, FileSize: stat.Size,
-	}
-	if err := op.store.UpsertMemo(row); err != nil {
-		return nil, err
-	}
-	d := detailFrom(&row, libraryID, doc)
-	return &d, nil
+	return d, nil
 }
 
 // DuplicateMemo writes a copy of a memo next to the original. The copy gets a
@@ -750,11 +845,8 @@ func (c *Core) DuplicateMemo(libraryID, memoID string) (*MemoDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
 	doc, err := op.lib.ReadMemo(row.RelPath)
@@ -772,21 +864,11 @@ func (c *Core) DuplicateMemo(libraryID, memoID string) (*MemoDetail, error) {
 	copyDoc.TrashedFrom = ""
 
 	rel := vault.MemoRelPath(vault.NotebookRelOf(row.RelPath), copyDoc.ID)
-	stat, err := op.lib.WriteMemo(rel, &copyDoc)
+	_, d, err := createMemoLocked(op, libraryID, row.NotebookID, rel, &copyDoc)
 	if err != nil {
 		return nil, err
 	}
-	copyRow := store.MemoRow{
-		ID: copyDoc.ID, RelPath: rel, NotebookID: row.NotebookID,
-		Title: copyDoc.Title, BodyText: memo.PlainText(copyDoc.BodyHTML), Tags: copyDoc.Tags,
-		CreatedAt: memo.FormatTime(copyDoc.CreatedAt), UpdatedAt: memo.FormatTime(copyDoc.UpdatedAt),
-		FileMtime: stat.ModTime, FileSize: stat.Size,
-	}
-	if err := op.store.UpsertMemo(copyRow); err != nil {
-		return nil, err
-	}
-	d := detailFrom(&copyRow, libraryID, &copyDoc)
-	return &d, nil
+	return d, nil
 }
 
 func duplicatedTitle(title string) string {
@@ -805,30 +887,13 @@ func (c *Core) MoveMemo(libraryID, memoID, targetNotebookID string) (*MemoDetail
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
-	targetRel := ""
-	if targetNotebookID != "" {
-		rows, err := op.store.Notebooks()
-		if err != nil {
-			return nil, err
-		}
-		found := false
-		for _, n := range rows {
-			if n.ID == targetNotebookID {
-				targetRel = n.RelPath
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, errors.New("ノートブックが見つかりません")
-		}
+	targetRel, err := notebookRelFor(op, targetNotebookID)
+	if err != nil {
+		return nil, err
 	}
 	doc, err := op.lib.ReadMemo(row.RelPath)
 	if err != nil {
@@ -857,11 +922,8 @@ func (c *Core) SaveMemo(libraryID, memoID, title, bodyHTML string) (*MemoDetail,
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
 	doc, err := op.lib.ReadMemo(row.RelPath)
@@ -879,15 +941,7 @@ func (c *Core) SaveMemo(libraryID, memoID, title, bodyHTML string) (*MemoDetail,
 	if err != nil {
 		return nil, err
 	}
-	row.Title = doc.Title
-	row.BodyText = memo.PlainText(doc.BodyHTML)
-	row.Tags = doc.Tags
-	row.UpdatedAt = memo.FormatTime(doc.UpdatedAt)
-	row.FileMtime = stat.ModTime
-	row.FileSize = stat.Size
-	if row.Tags == nil {
-		row.Tags = []string{}
-	}
+	applyDocToRow(row, doc, stat)
 	if err := op.store.UpsertMemo(*row); err != nil {
 		return nil, err
 	}
@@ -905,11 +959,8 @@ func (c *Core) TrashMemo(libraryID, memoID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return "", errors.New("メモが見つかりません")
-		}
 		return "", err
 	}
 	name, err := op.lib.TrashMemo(row.RelPath)
@@ -977,23 +1028,9 @@ func (c *Core) CreateNotebook(libraryID, parentID, name string) (*NotebookInfo, 
 	if err != nil {
 		return nil, err
 	}
-	parentRel := ""
-	if parentID != "" {
-		rows, err := op.store.Notebooks()
-		if err != nil {
-			return nil, err
-		}
-		found := false
-		for _, n := range rows {
-			if n.ID == parentID {
-				parentRel = n.RelPath
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, errors.New("親のノートブックが見つかりません")
-		}
+	parentRel, err := notebookRelForMsg(op, parentID, "親のノートブックが見つかりません")
+	if err != nil {
+		return nil, err
 	}
 	rel, _, err := op.lib.CreateNotebook(parentRel, name)
 	if err != nil {
@@ -1013,21 +1050,11 @@ func (c *Core) RenameNotebook(libraryID, notebookID, name string) (*NotebookInfo
 	if err != nil {
 		return nil, err
 	}
-	rows, err := op.store.Notebooks()
+	targetRel, err := notebookRelFor(op, notebookID)
 	if err != nil {
 		return nil, err
 	}
-	var target *store.NotebookRow
-	for i := range rows {
-		if rows[i].ID == notebookID {
-			target = &rows[i]
-			break
-		}
-	}
-	if target == nil {
-		return nil, errors.New("ノートブックが見つかりません")
-	}
-	newRel, err := op.lib.RenameNotebook(target.RelPath, name)
+	newRel, err := op.lib.RenameNotebook(targetRel, name)
 	if err != nil {
 		return nil, err
 	}
@@ -1048,5 +1075,5 @@ func (c *Core) notebookInfoByRelLocked(op *openedLibrary, rel string) (*Notebook
 			return &NotebookInfo{ID: r.ID, Name: r.Name, RelPath: r.RelPath, ParentID: r.ParentID, Sort: r.Sort, Implicit: r.Implicit, MemoCount: counts[r.ID]}, nil
 		}
 	}
-	return nil, errors.New("ノートブックが見つかりません")
+	return nil, notFoundError("ノートブックが見つかりません")
 }

@@ -185,12 +185,12 @@ func (c *Core) GetTrash(libraryID, name string) (*TrashDetail, error) {
 		return nil, err
 	}
 	if !validTrashName(name) {
-		return nil, errors.New("ゴミ箱のメモが見つかりません")
+		return nil, notFoundError("ゴミ箱のメモが見つかりません")
 	}
 	info, err := os.Stat(op.lib.Abs(trashRel(name)))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("ゴミ箱のメモが見つかりません")
+			return nil, notFoundError("ゴミ箱のメモが見つかりません")
 		}
 		return nil, err
 	}
@@ -216,12 +216,12 @@ func (c *Core) RestoreTrash(libraryID, name string) (*MemoDetail, error) {
 		return nil, err
 	}
 	if !validTrashName(name) {
-		return nil, errors.New("ゴミ箱のメモが見つかりません")
+		return nil, notFoundError("ゴミ箱のメモが見つかりません")
 	}
 	trashPath := op.lib.Abs(trashRel(name))
 	if _, err := os.Stat(trashPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("ゴミ箱のメモが見つかりません")
+			return nil, notFoundError("ゴミ箱のメモが見つかりません")
 		}
 		return nil, err
 	}
@@ -278,11 +278,11 @@ func (c *Core) DeleteTrashEntry(libraryID, name string) error {
 		return err
 	}
 	if !validTrashName(name) {
-		return errors.New("ゴミ箱のメモが見つかりません")
+		return notFoundError("ゴミ箱のメモが見つかりません")
 	}
 	err = os.Remove(op.lib.Abs(trashRel(name)))
 	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("ゴミ箱のメモが見つかりません")
+		return notFoundError("ゴミ箱のメモが見つかりません")
 	}
 	return err
 }
@@ -324,21 +324,11 @@ func (c *Core) DeleteNotebook(libraryID, notebookID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	rows, err := op.store.Notebooks()
+	targetRel, err := notebookRelFor(op, notebookID)
 	if err != nil {
 		return 0, err
 	}
-	var target *store.NotebookRow
-	for i := range rows {
-		if rows[i].ID == notebookID {
-			target = &rows[i]
-			break
-		}
-	}
-	if target == nil {
-		return 0, errors.New("ノートブックが見つかりません")
-	}
-	count, derr := op.lib.DeleteNotebook(target.RelPath)
+	count, derr := op.lib.DeleteNotebook(targetRel)
 	if _, rerr := c.refreshLocked(op); rerr != nil && derr == nil {
 		derr = rerr
 	}

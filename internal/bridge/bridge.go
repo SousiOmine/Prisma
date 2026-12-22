@@ -356,14 +356,5 @@ func randomHex(n int) string {
 }
 
 func validToken(token string) bool {
-	if len(token) < 32 || len(token) > 128 {
-		return false
-	}
-	for i := 0; i < len(token); i++ {
-		c := token[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return false
-		}
-	}
-	return true
+	return core.ValidWebClipToken(token)
 }

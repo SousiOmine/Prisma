@@ -2,10 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SousiOmine/Prisma/internal/core"
 )
 
 func setupEnv(t *testing.T) string {
@@ -232,5 +236,141 @@ func TestLibraryAndNotebookFlow(t *testing.T) {
 	r = runCLI(t, "library", "remove", "存在しない", "--json")
 	if r.code != 2 || decodeEnvelope(t, r.out).Error.Code != "not_found" {
 		t.Fatalf("remove missing library: code=%d out=%q", r.code, r.out)
+	}
+}
+
+func TestLibraryAddMissingFolderIsNotFound(t *testing.T) {
+	dir := setupEnv(t)
+	missing := filepath.Join(dir, "存在しないフォルダ")
+
+	r := runCLI(t, "library", "add", missing, "--json")
+	if r.code != 2 {
+		t.Fatalf("exit = %d, out=%q err=%q", r.code, r.out, r.errOut)
+	}
+	e := decodeEnvelope(t, r.out)
+	if e.OK || e.Error.Code != "not_found" {
+		t.Fatalf("envelope = %s", r.out)
+	}
+	if !strings.Contains(e.Error.Message, "フォルダが見つかりません") || !strings.Contains(e.Error.Message, missing) {
+		t.Fatalf("message = %q", e.Error.Message)
+	}
+
+	// The text mode reports the same failure the same way.
+	r = runCLI(t, "library", "add", missing)
+	if r.code != 2 || r.out != "" || !strings.Contains(r.errOut, "フォルダが見つかりません") {
+		t.Fatalf("text: code=%d out=%q err=%q", r.code, r.out, r.errOut)
+	}
+
+	// A file is not a folder either.
+	file := filepath.Join(dir, "メモ.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = runCLI(t, "library", "add", file, "--json")
+	if r.code != 2 || decodeEnvelope(t, r.out).Error.Code != "not_found" {
+		t.Fatalf("file: code=%d out=%q", r.code, r.out)
+	}
+
+	// Nothing was registered by the failed adds.
+	e = mustOK(t, runCLI(t, "library", "list", "--json"))
+	var libs []libraryData
+	if err := json.Unmarshal(e.Data, &libs); err != nil || len(libs) != 0 {
+		t.Fatalf("library list = %+v, %v", libs, err)
+	}
+
+	// An existing folder is still added normally.
+	existing := filepath.Join(dir, "既存のフォルダ")
+	if err := os.MkdirAll(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e = mustOK(t, runCLI(t, "library", "add", existing, "--json"))
+	var added libraryData
+	if err := json.Unmarshal(e.Data, &added); err != nil || added.Path == "" || added.Name != "既存のフォルダ" {
+		t.Fatalf("added = %+v, %v", added, err)
+	}
+}
+
+func TestOpErrorMapsCoreNotFound(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		code string
+		exit int
+	}{
+		{"sentinel", core.ErrNotFound, "not_found", 2},
+		{"wrapped", fmt.Errorf("メモが見つかりません: %w", core.ErrNotFound), "not_found", 2},
+		{"message without sentinel", errors.New("メモが見つかりません"), "failed", 1},
+		{"path error", &os.PathError{Op: "open", Path: "x", Err: os.ErrNotExist}, "io_error", 3},
+	}
+	for _, tc := range cases {
+		err := opError(tc.err)
+		var ce *cliError
+		if !errors.As(err, &ce) {
+			t.Fatalf("%s: opError returned %T", tc.name, err)
+		}
+		if ce.Code != tc.code || ce.Exit != tc.exit {
+			t.Fatalf("%s: code=%q exit=%d, want code=%q exit=%d", tc.name, ce.Code, ce.Exit, tc.code, tc.exit)
+		}
+		if ce.Message != tc.err.Error() {
+			t.Fatalf("%s: message = %q, want %q", tc.name, ce.Message, tc.err.Error())
+		}
+	}
+	if opError(nil) != nil {
+		t.Fatal("opError(nil) must stay nil")
+	}
+	existing := &cliError{Code: "usage", Message: "使い方", Exit: 1}
+	if opError(existing) != error(existing) {
+		t.Fatal("a cliError must pass through unchanged")
+	}
+}
+
+func TestSettingsWithLegacyLastLibraryID(t *testing.T) {
+	dir := setupEnv(t)
+	createLibrary(t, "メモ")
+	path := filepath.Join(dir, "config", "settings.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings["lastLibraryId"] = "0190-legacy-library-id"
+	edited, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(edited, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	e := mustOK(t, runCLI(t, "library", "list", "--json"))
+	var libs []libraryData
+	if err := json.Unmarshal(e.Data, &libs); err != nil || len(libs) != 1 || libs[0].Name != "メモ" {
+		t.Fatalf("library list with legacy field = %+v, %v", libs, err)
+	}
+	mustOK(t, runCLI(t, "status", "--json"))
+
+	// A command that writes settings must not trip over the legacy field,
+	// and the next start has to read the libraries back unchanged.
+	other := createLibrary(t, "別")
+	mustOK(t, runCLI(t, "library", "remove", other.ID, "--json"))
+
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after map[string]any
+	if err := json.Unmarshal(raw, &after); err != nil {
+		t.Fatalf("settings.json の往復で壊れました: %v\n%s", err, raw)
+	}
+	stored, _ := after["libraries"].([]any)
+	if len(stored) != 1 {
+		t.Fatalf("stored libraries = %v", after["libraries"])
+	}
+	e = mustOK(t, runCLI(t, "library", "list", "--json"))
+	if err := json.Unmarshal(e.Data, &libs); err != nil || len(libs) != 1 || libs[0].Name != "メモ" {
+		t.Fatalf("library list after settings save = %+v, %v", libs, err)
 	}
 }

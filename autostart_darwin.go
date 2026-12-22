@@ -20,7 +20,7 @@ func autostartPlistPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("ホームフォルダを取得できません: %w", err)
 	}
-	return filepath.Join(home, "Library", "LaunchAgents", autostartIdentifier+".plist"), nil
+	return filepath.Join(home, "Library", "LaunchAgents", appIdentifier+".plist"), nil
 }
 
 func enableAutostart(app *application.App) error {
@@ -36,7 +36,7 @@ func enableAutostart(app *application.App) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("ログイン時の自動起動を登録できませんでした: %w", err)
 	}
-	body := autostartPlistBody(autostartIdentifier, exe, []string{autostartFlag})
+	body := autostartPlistBody(appIdentifier, exe, []string{autostartFlag})
 	tmp, err := os.CreateTemp(dir, ".prisma-autostart-*.tmp")
 	if err != nil {
 		return fmt.Errorf("ログイン時の自動起動を登録できませんでした: %w", err)

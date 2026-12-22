@@ -20,7 +20,6 @@ import (
 	"golang.org/x/net/html/charset"
 
 	"github.com/SousiOmine/Prisma/internal/memo"
-	"github.com/SousiOmine/Prisma/internal/store"
 	"github.com/SousiOmine/Prisma/internal/uuidv7"
 	"github.com/SousiOmine/Prisma/internal/vault"
 )
@@ -49,34 +48,53 @@ func (c *Core) AttachmentPath(name string) (string, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, ref := range c.dev.Settings.Libraries {
-		lib, err := vault.Open(ref.Path)
-		if err != nil {
-			continue
+	if err := c.checkOpenLocked(); err != nil {
+		return "", err
+	}
+	found := ""
+	c.forEachLibraryLocked(func(_ string, lib *vault.Library) bool {
+		if lib == nil {
+			return true
 		}
 		p := lib.AttachmentPath(name)
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p, nil
+			found = p
+			return false
 		}
+		return true
+	})
+	if found != "" {
+		return found, nil
 	}
-	return "", errors.New("添付ファイルが見つかりません")
+	return "", notFoundError("添付ファイルが見つかりません")
 }
 
 // ClipShared turns text shared into Prisma into a new memo. When the text
 // contains a URL the page's title, readable text and images are fetched;
 // images are saved as content-addressed attachments. A page that cannot be
 // fetched still yields a memo with the link.
+//
+// The library and the notebook the caller named are checked twice: once
+// before the network work and once after it, under the lock that writes the
+// memo. When the named notebook disappears while the page is being
+// downloaded, ClipShared reports an ErrNotFound error instead of saving the
+// memo into another notebook, because the caller explicitly chose that
+// destination. Callers that want the clip to follow the current destination
+// use ClipWeb, which re-resolves it.
 func (c *Core) ClipShared(libraryID, notebookID, text, subject string) (*MemoDetail, error) {
+	// Check the library and notebook before doing any network work, but do
+	// not hold c.mu while fetching the page or downloading its images.
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	op, err := c.ensureOpenLocked(libraryID)
 	if err != nil {
+		c.mu.Unlock()
 		return nil, err
 	}
-	notebookRel, err := notebookRelFor(op, notebookID)
-	if err != nil {
+	if _, err := notebookRelFor(op, notebookID); err != nil {
+		c.mu.Unlock()
 		return nil, err
 	}
+	c.mu.Unlock()
 
 	text = strings.TrimSpace(text)
 	subject = strings.TrimSpace(subject)
@@ -88,8 +106,14 @@ func (c *Core) ClipShared(libraryID, notebookID, text, subject string) (*MemoDet
 	}
 
 	var title, body string
-	if target := firstURL(text); target != "" {
-		title, body = clipWebPage(op, notebookRel, target, subject)
+	targetURL := firstURL(text)
+	var page *clipPage
+	var images []clipImageData
+	if targetURL != "" {
+		title, page = clipWebPageFor(targetURL, subject)
+		if page != nil {
+			images = downloadClipImages(page.images)
+		}
 	} else {
 		title = subject
 		if title == "" {
@@ -99,30 +123,46 @@ func (c *Core) ClipShared(libraryID, notebookID, text, subject string) (*MemoDet
 	}
 	title = clipTitle(title, "共有メモ")
 
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	op, err = c.ensureOpenLocked(libraryID)
+	if err != nil {
+		return nil, err
+	}
+	notebookRel, err := notebookRelFor(op, notebookID)
+	if err != nil {
+		return nil, err
+	}
+	if targetURL != "" {
+		if page != nil {
+			body = clipBodyHTML(saveClipImages(op, images), notebookRel, targetURL, page)
+		} else {
+			body = linkOnlyHTML(targetURL)
+		}
+	}
+
 	now := time.Now()
 	id := uuidv7.NewAt(now)
 	doc := memo.New(id, now)
 	doc.Title = title
 	doc.BodyHTML = body
 	rel := vault.MemoRelPath(notebookRel, id)
-	stat, err := op.lib.WriteMemo(rel, doc)
+	_, d, err := createMemoLocked(op, libraryID, notebookID, rel, doc)
 	if err != nil {
 		return nil, err
 	}
-	row := store.MemoRow{
-		ID: id, RelPath: rel, NotebookID: notebookID, Title: title,
-		BodyText: memo.PlainText(body), Tags: []string{},
-		CreatedAt: memo.FormatTime(doc.CreatedAt), UpdatedAt: memo.FormatTime(doc.UpdatedAt),
-		FileMtime: stat.ModTime, FileSize: stat.Size,
-	}
-	if err := op.store.UpsertMemo(row); err != nil {
-		return nil, err
-	}
-	d := detailFrom(&row, libraryID, doc)
-	return &d, nil
+	return d, nil
 }
 
+// notebookRelFor resolves a notebook ID to its folder relative to the
+// library root. An empty ID means the library root.
 func notebookRelFor(op *openedLibrary, notebookID string) (string, error) {
+	return notebookRelForMsg(op, notebookID, "ノートブックが見つかりません")
+}
+
+// notebookRelForMsg is notebookRelFor with a custom message for a missing
+// notebook.
+func notebookRelForMsg(op *openedLibrary, notebookID, missing string) (string, error) {
 	if notebookID == "" {
 		return "", nil
 	}
@@ -135,7 +175,7 @@ func notebookRelFor(op *openedLibrary, notebookID string) (string, error) {
 			return n.RelPath, nil
 		}
 	}
-	return "", errors.New("ノートブックが見つかりません")
+	return "", notFoundError(missing)
 }
 
 func firstURL(text string) string {
@@ -211,14 +251,17 @@ type clipPage struct {
 	images      []clipImage
 }
 
-func clipWebPage(op *openedLibrary, notebookRel, target, subject string) (string, string) {
+// clipWebPageFor fetches target and returns the title to use and the parsed
+// page. The page is nil when the page could not be fetched or has no readable
+// content; the caller then saves a link-only memo.
+func clipWebPageFor(target, subject string) (string, *clipPage) {
 	page, err := fetchWebPage(target)
 	if err != nil || page == nil || (page.title == "" && len(page.blocks) == 0) {
 		title := subject
 		if title == "" {
 			title = hostLabel(target)
 		}
-		return title, linkOnlyHTML(target)
+		return title, nil
 	}
 	title := page.title
 	if title == "" {
@@ -227,21 +270,13 @@ func clipWebPage(op *openedLibrary, notebookRel, target, subject string) (string
 	if title == "" {
 		title = hostLabel(target)
 	}
-	return title, clipBodyHTML(op, notebookRel, target, page)
+	return title, page
 }
 
 // clipBodyHTML builds the memo body of a clipped page: the source link, the
 // description, readable text blocks and downloaded images. The browser
 // extension bridge calls this with HTML captured from the page.
-func clipBodyHTML(op *openedLibrary, notebookRel, target string, page *clipPage) string {
-	depth := 0
-	if notebookRel != "" {
-		depth = strings.Count(notebookRel, "/") + 1
-	}
-	prefix := strings.Repeat("../", depth)
-
-	images := savePageImages(op, page.images)
-
+func clipBodyHTML(images []clipImageResult, notebookRel, target string, page *clipPage) string {
 	var b strings.Builder
 	b.WriteString(linkOnlyHTML(target))
 	if page.description != "" {
@@ -249,7 +284,7 @@ func clipBodyHTML(op *openedLibrary, notebookRel, target string, page *clipPage)
 	}
 	writeClipBlocks(&b, page.blocks)
 	for _, im := range images {
-		src := prefix + vault.PrismaDirName + "/" + vault.AttachmentsDirName + "/" + im.name
+		src := attachmentSrcFor(notebookRel, im.name)
 		b.WriteString("<img src=\"" + stdhtml.EscapeString(src) + "\" alt=\"" + stdhtml.EscapeString(im.alt) + "\">")
 	}
 	return b.String()
@@ -597,8 +632,17 @@ type clipImageResult struct {
 	alt  string
 }
 
-func savePageImages(op *openedLibrary, images []clipImage) []clipImageResult {
-	var out []clipImageResult
+// clipImageData is a downloaded image waiting to be stored in the library.
+type clipImageData struct {
+	data []byte
+	ext  string
+	alt  string
+}
+
+// downloadClipImages performs only network I/O so callers can run it without
+// holding c.mu.
+func downloadClipImages(images []clipImage) []clipImageData {
+	var out []clipImageData
 	var total int64
 	for _, im := range images {
 		if len(out) >= clipMaxImages {
@@ -612,7 +656,17 @@ func savePageImages(op *openedLibrary, images []clipImage) []clipImageResult {
 			break
 		}
 		total += int64(len(data))
-		name, err := op.lib.SaveAttachment(data, ext)
+		out = append(out, clipImageData{data: data, ext: ext, alt: im.alt})
+	}
+	return out
+}
+
+// saveClipImages stores downloaded images as content-addressed attachments.
+// It must be called with c.mu held.
+func saveClipImages(op *openedLibrary, images []clipImageData) []clipImageResult {
+	var out []clipImageResult
+	for _, im := range images {
+		name, err := op.lib.SaveAttachment(im.data, im.ext)
 		if err != nil {
 			continue
 		}

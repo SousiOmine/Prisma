@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"runtime"
 	"time"
 
 	"github.com/SousiOmine/Prisma/internal/watch"
@@ -45,15 +44,15 @@ func (s *AppService) ensureLibraryWatch(libraryID string) {
 	if err != nil {
 		return
 	}
-	s.watchMu.Lock()
-	defer s.watchMu.Unlock()
-	if s.watch != nil && s.watch.libID == libraryID && s.watch.root == info.Path {
+	s.watch.mu.Lock()
+	defer s.watch.mu.Unlock()
+	if s.watch.current != nil && s.watch.current.libID == libraryID && s.watch.current.root == info.Path {
 		return
 	}
 	s.stopWatchLocked()
-	if runtime.GOOS == "android" {
+	if isAndroid() {
 		stop := make(chan struct{})
-		s.watch = &libraryWatcher{libID: libraryID, root: info.Path, poll: stop}
+		s.watch.current = &libraryWatcher{libID: libraryID, root: info.Path, poll: stop}
 		go s.pollLibraryWatch(libraryID, stop)
 		return
 	}
@@ -64,7 +63,7 @@ func (s *AppService) ensureLibraryWatch(libraryID string) {
 		log.Printf("prisma: ライブラリの変更を監視できません: %v", err)
 		return
 	}
-	s.watch = &libraryWatcher{libID: libraryID, root: info.Path, w: w}
+	s.watch.current = &libraryWatcher{libID: libraryID, root: info.Path, w: w}
 }
 
 // pollLibraryWatch rescans libraryID at a fixed interval until stop is closed.
@@ -82,30 +81,30 @@ func (s *AppService) pollLibraryWatch(libraryID string, stop <-chan struct{}) {
 }
 
 func (s *AppService) stopWatchLocked() {
-	if s.watch != nil {
-		if s.watch.w != nil {
-			s.watch.w.Close()
+	if s.watch.current != nil {
+		if s.watch.current.w != nil {
+			s.watch.current.w.Close()
 		}
-		if s.watch.poll != nil {
-			close(s.watch.poll)
+		if s.watch.current.poll != nil {
+			close(s.watch.current.poll)
 		}
-		s.watch = nil
+		s.watch.current = nil
 	}
 }
 
 // stopLibraryWatch stops watching when libraryID is no longer shown.
 func (s *AppService) stopLibraryWatch(libraryID string) {
-	s.watchMu.Lock()
-	defer s.watchMu.Unlock()
-	if s.watch != nil && s.watch.libID == libraryID {
+	s.watch.mu.Lock()
+	defer s.watch.mu.Unlock()
+	if s.watch.current != nil && s.watch.current.libID == libraryID {
 		s.stopWatchLocked()
 	}
 }
 
 // closeLibraryWatch stops the watcher when the app quits.
 func (s *AppService) closeLibraryWatch() {
-	s.watchMu.Lock()
-	defer s.watchMu.Unlock()
+	s.watch.mu.Lock()
+	defer s.watch.mu.Unlock()
 	s.stopWatchLocked()
 }
 
@@ -121,9 +120,9 @@ func (s *AppService) onLibraryFilesChanged(libraryID string) {
 	if !res.Changed() {
 		return
 	}
-	s.watchMu.Lock()
-	still := s.watch != nil && s.watch.libID == libraryID
-	s.watchMu.Unlock()
+	s.watch.mu.Lock()
+	still := s.watch.current != nil && s.watch.current.libID == libraryID
+	s.watch.mu.Unlock()
 	if !still || s.app == nil {
 		return
 	}

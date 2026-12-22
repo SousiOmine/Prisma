@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Modal from './Modal.svelte';
+
   interface Props {
     title: string;
     message: string;
@@ -9,55 +11,18 @@
   }
 
   let { title, message, confirmLabel, busy = false, onConfirm, onCancel }: Props = $props();
-
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !busy) {
-      e.preventDefault();
-      onCancel();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<div
-  class="overlay"
-  role="presentation"
-  onclick={(e) => {
-    if (e.target === e.currentTarget && !busy) onCancel();
-  }}
->
-  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-    <h2 id="confirm-title">{title}</h2>
-    <p id="confirm-message">{message}</p>
-    <div class="actions">
-      <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
-      <button class="danger" onclick={onConfirm} disabled={busy}>{busy ? '処理中…' : confirmLabel}</button>
-    </div>
+<Modal {busy} onClose={onCancel} role="alertdialog" labelledby="confirm-title" describedby="confirm-message">
+  <h2 id="confirm-title">{title}</h2>
+  <p id="confirm-message">{message}</p>
+  <div class="actions">
+    <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
+    <button class="danger" onclick={onConfirm} disabled={busy}>{busy ? '処理中…' : confirmLabel}</button>
   </div>
-</div>
+</Modal>
 
 <style>
-  .overlay {
-    animation: overlay-in 0.16s ease-out;
-    position: fixed;
-    inset: 0;
-    z-index: 70;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: var(--overlay);
-  }
-
-  .dialog {
-    animation: dialog-in 0.22s var(--ease-out);
-    width: min(400px, 100%);
-    padding: 22px 22px 18px;
-    border-radius: 18px;
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
   h2 {
     margin: 0 0 8px;
     font-size: 16px;

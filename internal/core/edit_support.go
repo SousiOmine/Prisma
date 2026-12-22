@@ -1,12 +1,8 @@
 package core
 
 import (
-	"errors"
-	"strings"
 	"time"
 
-	"github.com/SousiOmine/Prisma/internal/memo"
-	"github.com/SousiOmine/Prisma/internal/store"
 	"github.com/SousiOmine/Prisma/internal/vault"
 )
 
@@ -19,11 +15,8 @@ func (c *Core) TouchMemo(libraryID, memoID string) (*MemoDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
 	doc, err := op.lib.ReadMemo(row.RelPath)
@@ -39,15 +32,7 @@ func (c *Core) TouchMemo(libraryID, memoID string) (*MemoDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	row.Title = doc.Title
-	row.BodyText = memo.PlainText(doc.BodyHTML)
-	row.Tags = doc.Tags
-	if row.Tags == nil {
-		row.Tags = []string{}
-	}
-	row.UpdatedAt = memo.FormatTime(doc.UpdatedAt)
-	row.FileMtime = stat.ModTime
-	row.FileSize = stat.Size
+	applyDocToRow(row, doc, stat)
 	if err := op.store.UpsertMemo(*row); err != nil {
 		return nil, err
 	}
@@ -72,31 +57,14 @@ func (c *Core) AddMemoAttachment(libraryID, memoID string, data []byte, ext stri
 	if err != nil {
 		return nil, err
 	}
-	row, err := op.store.GetMemo(memoID)
+	row, err := getMemoRowLocked(op, memoID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, errors.New("メモが見つかりません")
-		}
 		return nil, err
 	}
 	name, err := op.lib.SaveAttachment(data, ext)
 	if err != nil {
 		return nil, err
 	}
-	depth := 0
-	if dir := dirOf(row.RelPath); dir != "" {
-		depth = strings.Count(dir, "/") + 1
-	}
-	src := strings.Repeat("../", depth) + vault.PrismaDirName + "/" + vault.AttachmentsDirName + "/" + name
+	src := attachmentSrcFor(vault.NotebookRelOf(row.RelPath), name)
 	return &Attachment{Name: name, Src: src, Path: op.lib.AttachmentPath(name)}, nil
-}
-
-// dirOf returns the slash-separated folder of a library-relative file path,
-// or "" when the file sits at the library root.
-func dirOf(rel string) string {
-	i := strings.LastIndex(rel, "/")
-	if i < 0 {
-		return ""
-	}
-	return rel[:i]
 }

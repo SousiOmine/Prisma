@@ -15,7 +15,7 @@ func enableAutostart(app *application.App) error {
 		return errors.New("アプリがまだ起動していません")
 	}
 	if err := app.Autostart.EnableWithOptions(application.AutostartOptions{
-		Identifier: autostartIdentifier,
+		Identifier: appIdentifier,
 		Arguments:  []string{autostartFlag},
 	}); err != nil {
 		return fmt.Errorf("ログイン時の自動起動を登録できませんでした: %w", err)

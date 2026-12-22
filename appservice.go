@@ -29,27 +29,48 @@ type AppService struct {
 	app    *application.App
 	bridge *bridge.Server
 
-	windowsMu sync.Mutex
-	windows   []*application.WebviewWindow
-	activeWin *application.WebviewWindow
+	windows windowGroup
+	focus   focusGroup
+	updates updateGroup
+	watch   watchGroup
+	quit    quitGroup
+}
 
-	refocusMu   sync.Mutex
-	lastRefocus time.Time
+// windowGroup holds the open windows and the one that was focused last.
+type windowGroup struct {
+	mu     sync.Mutex
+	list   []*application.WebviewWindow
+	active *application.WebviewWindow
+}
 
-	updateMu     sync.Mutex
-	updateStatus UpdateStatus
-	updateManual atomic.Bool
-	updateFlow   sync.Mutex
+// focusGroup rate-limits the Windows focus refresh after activation.
+type focusGroup struct {
+	mu   sync.Mutex
+	last time.Time
+}
 
-	watchMu sync.Mutex
-	watch   *libraryWatcher
+// updateGroup holds the in-app updater's snapshot and the single flow lock.
+type updateGroup struct {
+	mu     sync.Mutex
+	status UpdateStatus
+	manual atomic.Bool
+	flow   sync.Mutex
+}
 
-	quitOnce    sync.Once
-	quitMu      sync.Mutex
-	quitStarted bool
-	quitPending int
-	quitSeq     int
-	quitSeen    map[string]bool
+// watchGroup holds the file watcher following the active library.
+type watchGroup struct {
+	mu      sync.Mutex
+	current *libraryWatcher
+}
+
+// quitGroup coordinates asking every window to save before the app exits.
+type quitGroup struct {
+	once    sync.Once
+	mu      sync.Mutex
+	started bool
+	pending int
+	seq     int
+	seen    map[string]bool
 }
 
 // NewAppService wraps the core for Wails.
@@ -68,10 +89,10 @@ func (s *AppService) attachWindow(win *application.WebviewWindow) {
 	if win == nil {
 		return
 	}
-	s.windowsMu.Lock()
-	s.windows = append(s.windows, win)
-	s.activeWin = win
-	s.windowsMu.Unlock()
+	s.windows.mu.Lock()
+	s.windows.list = append(s.windows.list, win)
+	s.windows.active = win
+	s.windows.mu.Unlock()
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if quitRequested.Load() {
 			return
@@ -86,38 +107,38 @@ func (s *AppService) attachWindow(win *application.WebviewWindow) {
 }
 
 func (s *AppService) setActiveWindow(win *application.WebviewWindow) {
-	s.windowsMu.Lock()
-	defer s.windowsMu.Unlock()
-	for _, w := range s.windows {
+	s.windows.mu.Lock()
+	defer s.windows.mu.Unlock()
+	for _, w := range s.windows.list {
 		if w == win {
-			s.activeWin = win
+			s.windows.active = win
 			return
 		}
 	}
 }
 
 func (s *AppService) windowCount() int {
-	s.windowsMu.Lock()
-	defer s.windowsMu.Unlock()
-	return len(s.windows)
+	s.windows.mu.Lock()
+	defer s.windows.mu.Unlock()
+	return len(s.windows.list)
 }
 
 func (s *AppService) windowList() []*application.WebviewWindow {
-	s.windowsMu.Lock()
-	defer s.windowsMu.Unlock()
-	return append([]*application.WebviewWindow(nil), s.windows...)
+	s.windows.mu.Lock()
+	defer s.windows.mu.Unlock()
+	return append([]*application.WebviewWindow(nil), s.windows.list...)
 }
 
 func (s *AppService) currentWindow() *application.WebviewWindow {
-	s.windowsMu.Lock()
-	defer s.windowsMu.Unlock()
-	if s.activeWin != nil {
-		return s.activeWin
+	s.windows.mu.Lock()
+	defer s.windows.mu.Unlock()
+	if s.windows.active != nil {
+		return s.windows.active
 	}
-	if len(s.windows) == 0 {
+	if len(s.windows.list) == 0 {
 		return nil
 	}
-	return s.windows[len(s.windows)-1]
+	return s.windows.list[len(s.windows.list)-1]
 }
 
 // showWindowOn brings one window back from the tray or the background.
@@ -197,21 +218,21 @@ func (s *AppService) AnswerPairRequest(id string, allow bool) error {
 // busy frontend cannot block quitting.
 func (s *AppService) RequestQuit() {
 	windows := s.windowList()
-	s.quitMu.Lock()
-	if s.quitStarted {
-		s.quitMu.Unlock()
+	s.quit.mu.Lock()
+	if s.quit.started {
+		s.quit.mu.Unlock()
 		return
 	}
-	s.quitStarted = true
-	s.quitPending = len(windows)
-	s.quitSeq++
-	s.quitSeen = make(map[string]bool, len(windows))
+	s.quit.started = true
+	s.quit.pending = len(windows)
+	s.quit.seq++
+	s.quit.seen = make(map[string]bool, len(windows))
 	tokens := make([]string, len(windows))
 	for i := range windows {
-		tokens[i] = strconv.Itoa(s.quitSeq) + ":" + strconv.Itoa(i)
-		s.quitSeen[tokens[i]] = false
+		tokens[i] = strconv.Itoa(s.quit.seq) + ":" + strconv.Itoa(i)
+		s.quit.seen[tokens[i]] = false
 	}
-	s.quitMu.Unlock()
+	s.quit.mu.Unlock()
 	if len(windows) == 0 {
 		s.quitNow()
 		return
@@ -231,29 +252,29 @@ func (s *AppService) RequestQuit() {
 // The token identifies the request delivered to that window, so a repeated
 // call from one window cannot count for another.
 func (s *AppService) QuitReady(token string) {
-	s.quitMu.Lock()
-	seen, ok := s.quitSeen[token]
-	if !s.quitStarted || !ok || seen {
-		s.quitMu.Unlock()
+	s.quit.mu.Lock()
+	seen, ok := s.quit.seen[token]
+	if !s.quit.started || !ok || seen {
+		s.quit.mu.Unlock()
 		return
 	}
-	s.quitSeen[token] = true
-	s.quitPending--
-	done := s.quitPending <= 0
-	s.quitMu.Unlock()
+	s.quit.seen[token] = true
+	s.quit.pending--
+	done := s.quit.pending <= 0
+	s.quit.mu.Unlock()
 	if done {
 		s.quitNow()
 	}
 }
 
 func (s *AppService) isQuitting() bool {
-	s.quitMu.Lock()
-	defer s.quitMu.Unlock()
-	return s.quitStarted
+	s.quit.mu.Lock()
+	defer s.quit.mu.Unlock()
+	return s.quit.started
 }
 
 func (s *AppService) quitNow() {
-	s.quitOnce.Do(func() {
+	s.quit.once.Do(func() {
 		if s.app != nil {
 			s.app.Quit()
 		}
@@ -300,7 +321,7 @@ func (s *AppService) AddLibraryFromDialog() (*core.LibraryInfo, error) {
 	if s.app == nil {
 		return nil, errors.New("アプリがまだ起動していません")
 	}
-	if runtime.GOOS == "android" {
+	if isAndroid() {
 		return nil, errors.New("Androidでは端末のフォルダ選択から追加します")
 	}
 	folder, err := s.app.Dialog.OpenFile().

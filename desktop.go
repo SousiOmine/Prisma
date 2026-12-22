@@ -3,7 +3,6 @@ package main
 import (
 	_ "embed"
 	"log"
-	"runtime"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,14 +24,14 @@ var quitRequested atomic.Bool
 // and the browser bridge apply on this platform. Mobile systems manage app
 // lifetime themselves.
 func desktopSupported() bool {
-	return runtime.GOOS != "android" && runtime.GOOS != "ios"
+	return !isAndroid() && !isIOS()
 }
 
 // desktopSingleInstance makes a second launch bring back the window of the
 // instance that already runs in the background.
 func desktopSingleInstance(svc *AppService) *application.SingleInstanceOptions {
 	return &application.SingleInstanceOptions{
-		UniqueID: "com.sousiomine.prisma",
+		UniqueID: appIdentifier,
 		ExitCode: 0,
 		OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			svc.onSecondInstance()
@@ -46,7 +45,7 @@ func desktopSingleInstance(svc *AppService) *application.SingleInstanceOptions {
 // extension.
 func setupDesktopLifecycle(app *application.App, svc *AppService) {
 	tray := app.SystemTray.New()
-	if runtime.GOOS == "darwin" {
+	if isDarwin() {
 		tray.SetTemplateIcon(icons.SystrayMacTemplate)
 	} else {
 		tray.SetIcon(trayIconPNG)

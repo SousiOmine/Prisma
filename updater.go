@@ -6,18 +6,19 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
+
+	"github.com/SousiOmine/Prisma/internal/release"
 )
 
 const (
-	updaterRepository    = "SousiOmine/Prisma"
-	updaterChecksumAsset = "SHA256SUMS"
+	updaterRepository    = release.Repository
+	updaterChecksumAsset = release.ChecksumAsset
 	// updateEvent carries UpdateStatus snapshots to the frontend.
 	updateEvent = "prisma:update"
 	// updateCheckInterval is how often a running app looks for a new release.
@@ -44,7 +45,7 @@ type UpdateStatus struct {
 // platform. It replaces a desktop executable in place; Android builds are
 // APKs installed by the system, so update checks are off there.
 func updatesSupported() bool {
-	return runtime.GOOS != "android"
+	return !isAndroid()
 }
 
 // updaterAssetName is the release asset the in-app updater installs on a
@@ -108,12 +109,12 @@ func (s *AppService) setupUpdater() error {
 	}); err != nil {
 		return err
 	}
-	s.updateMu.Lock()
-	s.updateStatus = UpdateStatus{
+	s.updates.mu.Lock()
+	s.updates.status = UpdateStatus{
 		CurrentVersion: appVersion(),
 		State:          string(s.app.Updater.State()),
 	}
-	s.updateMu.Unlock()
+	s.updates.mu.Unlock()
 
 	for _, name := range []string{
 		updater.EventCheckStarted,
@@ -135,7 +136,7 @@ func (s *AppService) setupUpdater() error {
 			if info, ok := data.(updater.ErrorInfo); ok {
 				log.Printf("prisma: 更新エラー (%s): %s", info.Stage, info.Message)
 			}
-			manual := s.updateManual.Load()
+			manual := s.updates.manual.Load()
 			s.mutateUpdate(func(st *UpdateStatus) {
 				applyUpdateEvent(st, eventName, data, manual)
 			})
@@ -168,21 +169,21 @@ func (s *AppService) runUpdateFlow(manual bool) {
 	if !updatesSupported() || s.app == nil {
 		return
 	}
-	if !s.updateFlow.TryLock() {
+	if !s.updates.flow.TryLock() {
 		return
 	}
 	if s.updaterBusy() {
-		s.updateFlow.Unlock()
+		s.updates.flow.Unlock()
 		return
 	}
-	s.updateManual.Store(manual)
+	s.updates.manual.Store(manual)
 	s.finishUpdateFlow()
 }
 
 // finishUpdateFlow runs the updater while updateFlow is held and releases the
 // lock when the flow ends.
 func (s *AppService) finishUpdateFlow() {
-	defer s.updateFlow.Unlock()
+	defer s.updates.flow.Unlock()
 	if err := s.app.Updater.CheckAndInstall(context.Background()); err != nil {
 		log.Printf("prisma: 更新確認: %v", err)
 	}
@@ -200,11 +201,11 @@ func (s *AppService) updaterBusy() bool {
 
 // mutateUpdate applies fn to the status and emits the snapshot when it changed.
 func (s *AppService) mutateUpdate(fn func(*UpdateStatus)) {
-	s.updateMu.Lock()
-	before := s.updateStatus
-	fn(&s.updateStatus)
-	after := s.updateStatus
-	s.updateMu.Unlock()
+	s.updates.mu.Lock()
+	before := s.updates.status
+	fn(&s.updates.status)
+	after := s.updates.status
+	s.updates.mu.Unlock()
 	if after != before && s.app != nil {
 		s.app.Event.Emit(updateEvent, after)
 	}
@@ -212,9 +213,9 @@ func (s *AppService) mutateUpdate(fn func(*UpdateStatus)) {
 
 // GetUpdateStatus returns the latest update snapshot.
 func (s *AppService) GetUpdateStatus() UpdateStatus {
-	s.updateMu.Lock()
-	defer s.updateMu.Unlock()
-	return s.updateStatus
+	s.updates.mu.Lock()
+	defer s.updates.mu.Unlock()
+	return s.updates.status
 }
 
 // CheckForUpdates starts an update check in the background. When a newer
@@ -244,14 +245,14 @@ func (s *AppService) CheckForUpdatesManually() error {
 	if s.app == nil {
 		return errors.New("アプリがまだ起動していません")
 	}
-	if !s.updateFlow.TryLock() {
+	if !s.updates.flow.TryLock() {
 		return nil
 	}
 	if s.updaterBusy() {
-		s.updateFlow.Unlock()
+		s.updates.flow.Unlock()
 		return nil
 	}
-	s.updateManual.Store(true)
+	s.updates.manual.Store(true)
 	s.mutateUpdate(func(st *UpdateStatus) {
 		st.State = string(updater.StateChecking)
 		st.Version = ""

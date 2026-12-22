@@ -1,0 +1,42 @@
+// エディタ本体（EditorPane）とゴミ箱の本文プレビュー（TrashPane）で共通の
+// Tiptap 拡張セット。両者の違いは引数だけで表し、スキーマは常に同じにする。
+
+import type { Extensions } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
+import { Image } from '@tiptap/extension-image';
+import { TableKit } from '@tiptap/extension-table';
+import { Placeholder } from '@tiptap/extensions';
+import { BlockIndent } from './indent';
+import { TableCellMenu } from './tableCellMenu';
+import { TableColumnResizeFix } from './tableResize';
+
+export interface EditorExtensionsOptions {
+  /**
+   * 表の列幅をドラッグで変えられるようにする。編集用だけ true。
+   * 列幅の補正（TableColumnResizeFix）とセルの「⋯」メニュー（TableCellMenu）も
+   * これに合わせて付く。
+   */
+  resizableTables?: boolean;
+  /** 本文が空のときに出す文言。省略するとプレースホルダーは出さない。 */
+  placeholder?: string;
+}
+
+export function createEditorExtensions(options: EditorExtensionsOptions = {}): Extensions {
+  const { resizableTables = false, placeholder } = options;
+  const extensions: Extensions = [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      link: { openOnClick: false, autolink: true },
+    }),
+    BlockIndent,
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    TableKit.configure({ table: { resizable: resizableTables } }),
+  ];
+  if (resizableTables) extensions.push(TableColumnResizeFix);
+  extensions.push(Image.configure({}));
+  if (resizableTables) extensions.push(TableCellMenu);
+  if (placeholder) extensions.push(Placeholder.configure({ placeholder }));
+  return extensions;
+}

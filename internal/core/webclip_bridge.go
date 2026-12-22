@@ -12,7 +12,6 @@ import (
 
 	"github.com/SousiOmine/Prisma/internal/device"
 	"github.com/SousiOmine/Prisma/internal/memo"
-	"github.com/SousiOmine/Prisma/internal/store"
 	"github.com/SousiOmine/Prisma/internal/uuidv7"
 	"github.com/SousiOmine/Prisma/internal/vault"
 )
@@ -79,6 +78,9 @@ type WebClipSettings struct {
 func (c *Core) WebClipSettings() (WebClipSettings, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return WebClipSettings{}, err
+	}
 	return c.webClipSettingsLocked(), nil
 }
 
@@ -106,18 +108,17 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 			out.StoredNotebookID = c.dev.Settings.WebClip.NotebookID
 		}
 	}
-	for _, ref := range c.dev.Settings.Libraries {
-		lib, err := vault.Open(ref.Path)
-		if err != nil {
-			continue
+	c.forEachLibraryLocked(func(_ string, lib *vault.Library) bool {
+		if lib == nil {
+			return true
 		}
 		op, err := c.ensureOpenLocked(lib.Meta.ID)
 		if err != nil {
-			continue
+			return true
 		}
 		rows, err := op.store.Notebooks()
 		if err != nil {
-			continue
+			return true
 		}
 		out.Choices = append(out.Choices, WebClipChoice{
 			LibraryID:    lib.Meta.ID,
@@ -135,7 +136,8 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 				RelPath:      r.RelPath,
 			})
 		}
-	}
+		return true
+	})
 	return out
 }
 
@@ -145,6 +147,9 @@ func (c *Core) webClipSettingsLocked() WebClipSettings {
 func (c *Core) SetWebClipDestination(libraryID, notebookID string) (WebClipSettings, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return WebClipSettings{}, err
+	}
 	libraryID = strings.TrimSpace(libraryID)
 	notebookID = strings.TrimSpace(notebookID)
 	if libraryID == "" && notebookID == "" {
@@ -160,23 +165,10 @@ func (c *Core) SetWebClipDestination(libraryID, notebookID string) (WebClipSetti
 	}
 	op, err := c.ensureOpenLocked(libraryID)
 	if err != nil {
-		return WebClipSettings{}, errors.New("保存先のライブラリが見つかりません")
+		return WebClipSettings{}, notFoundError("保存先のライブラリが見つかりません")
 	}
-	if notebookID != "" {
-		rows, err := op.store.Notebooks()
-		if err != nil {
-			return WebClipSettings{}, err
-		}
-		found := false
-		for _, r := range rows {
-			if r.ID == notebookID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return WebClipSettings{}, errors.New("保存先のノートブックが見つかりません")
-		}
+	if _, err := notebookRelForMsg(op, notebookID, "保存先のノートブックが見つかりません"); err != nil {
+		return WebClipSettings{}, err
 	}
 	c.dev.Settings.WebClip.LibraryID = libraryID
 	c.dev.Settings.WebClip.NotebookID = notebookID
@@ -199,6 +191,9 @@ func (c *Core) WebClipDestination() (WebClipDestination, error) {
 // usable library's root "Webクリップ" notebook is used and, when create is
 // true, created on demand.
 func (c *Core) webClipDestinationLocked(create bool) (WebClipDestination, error) {
+	if err := c.checkOpenLocked(); err != nil {
+		return WebClipDestination{}, err
+	}
 	wc := c.dev.Settings.WebClip
 	if wc.LibraryID != "" {
 		if op, err := c.ensureOpenLocked(wc.LibraryID); err == nil {
@@ -225,80 +220,103 @@ func (c *Core) webClipDestinationLocked(create bool) (WebClipDestination, error)
 		}
 	}
 
-	for _, ref := range c.dev.Settings.Libraries {
-		lib, err := vault.Open(ref.Path)
-		if err != nil {
-			continue
+	var dest WebClipDestination
+	var destErr error
+	found := false
+	c.forEachLibraryLocked(func(_ string, lib *vault.Library) bool {
+		if lib == nil {
+			return true
 		}
 		op, err := c.ensureOpenLocked(lib.Meta.ID)
 		if err != nil {
-			continue
+			return true
 		}
 		rows, err := op.store.Notebooks()
 		if err != nil {
-			continue
+			return true
 		}
 		for _, r := range rows {
 			if r.ParentID == "" && r.Name == DefaultWebClipNotebook {
-				return WebClipDestination{
+				dest = WebClipDestination{
 					LibraryID:    lib.Meta.ID,
 					LibraryName:  lib.Meta.Name,
 					NotebookID:   r.ID,
 					NotebookName: r.Name,
 					IsDefault:    true,
-				}, nil
+				}
+				found = true
+				return false
 			}
 		}
 		if !create {
-			return WebClipDestination{
+			dest = WebClipDestination{
 				LibraryID:    lib.Meta.ID,
 				LibraryName:  lib.Meta.Name,
 				NotebookName: DefaultWebClipNotebook,
 				IsDefault:    true,
-			}, nil
+			}
+			found = true
+			return false
 		}
 		rel, _, err := op.lib.CreateNotebook("", DefaultWebClipNotebook)
 		if err != nil {
 			// The folder may already exist without having been scanned yet.
 			if _, rerr := c.refreshLocked(op); rerr != nil {
-				return WebClipDestination{}, err
+				destErr = err
+				found = true
+				return false
 			}
 			if nb, nerr := c.notebookInfoByRelLocked(op, rel); nerr == nil {
-				return WebClipDestination{
+				dest = WebClipDestination{
 					LibraryID:    lib.Meta.ID,
 					LibraryName:  lib.Meta.Name,
 					NotebookID:   nb.ID,
 					NotebookName: nb.Name,
 					IsDefault:    true,
-				}, nil
+				}
+			} else {
+				destErr = err
 			}
-			return WebClipDestination{}, err
+			found = true
+			return false
 		}
 		if _, err := c.refreshLocked(op); err != nil {
-			return WebClipDestination{}, err
+			destErr = err
+			found = true
+			return false
 		}
 		nb, err := c.notebookInfoByRelLocked(op, rel)
 		if err != nil {
-			return WebClipDestination{}, err
+			destErr = err
+			found = true
+			return false
 		}
-		return WebClipDestination{
+		dest = WebClipDestination{
 			LibraryID:    lib.Meta.ID,
 			LibraryName:  lib.Meta.Name,
 			NotebookID:   nb.ID,
 			NotebookName: nb.Name,
 			IsDefault:    true,
-		}, nil
+		}
+		found = true
+		return false
+	})
+	if found {
+		return dest, destErr
 	}
 	return WebClipDestination{}, errors.New("ライブラリがありません。Prismaでライブラリを作成してください")
 }
 
 func (c *Core) libraryNameLocked(id string) string {
-	for _, ref := range c.dev.Settings.Libraries {
-		if lib, err := vault.Open(ref.Path); err == nil && lib.Meta.ID == id {
-			return lib.Meta.Name
+	name := ""
+	c.forEachLibraryLocked(func(_ string, lib *vault.Library) bool {
+		if lib == nil || lib.Meta.ID != id {
+			return true
 		}
-	}
-	return ""
+		name = lib.Meta.Name
+		return false
+	})
+	return name
 }
 
 // ClipWeb saves a page sent by the browser extension as a new memo into the
@@ -334,13 +352,40 @@ func (c *Core) ClipWeb(input WebClipInput) (*WebClipResult, error) {
 		page = &clipPage{}
 	}
 
+	// Resolve the destination (creating the default notebook when needed)
+	// before downloading images, but keep the lock off during network I/O.
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	dest, err := c.webClipDestinationLocked(true)
 	if err != nil {
+		c.mu.Unlock()
 		return nil, err
 	}
 	op, err := c.ensureOpenLocked(dest.LibraryID)
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	if _, err := notebookRelFor(op, dest.NotebookID); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.mu.Unlock()
+
+	images := downloadClipImages(page.images)
+
+	// Second lock: re-resolve the destination instead of trusting the one
+	// read before the download. While images were downloading, the notebook
+	// may have been renamed (same ID, new folder and name), moved, deleted
+	// or the library removed. Saving into the freshly resolved destination
+	// keeps the memo and its attachment links on the current folder, and the
+	// result reports the current notebook name.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	dest, err = c.webClipDestinationLocked(true)
+	if err != nil {
+		return nil, err
+	}
+	op, err = c.ensureOpenLocked(dest.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +393,7 @@ func (c *Core) ClipWeb(input WebClipInput) (*WebClipResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	body := clipBodyHTML(op, notebookRel, target, page)
+	body := clipBodyHTML(saveClipImages(op, images), notebookRel, target, page)
 
 	now := time.Now()
 	id := uuidv7.NewAt(now)
@@ -357,17 +402,7 @@ func (c *Core) ClipWeb(input WebClipInput) (*WebClipResult, error) {
 	doc.BodyHTML = body
 	doc.SourceURL = target
 	rel := vault.MemoRelPath(notebookRel, id)
-	stat, err := op.lib.WriteMemo(rel, doc)
-	if err != nil {
-		return nil, err
-	}
-	row := store.MemoRow{
-		ID: id, RelPath: rel, NotebookID: dest.NotebookID, Title: title,
-		BodyText: memo.PlainText(body), Tags: []string{},
-		CreatedAt: memo.FormatTime(doc.CreatedAt), UpdatedAt: memo.FormatTime(doc.UpdatedAt),
-		FileMtime: stat.ModTime, FileSize: stat.Size,
-	}
-	if err := op.store.UpsertMemo(row); err != nil {
+	if _, _, err := createMemoLocked(op, dest.LibraryID, dest.NotebookID, rel, doc); err != nil {
 		return nil, err
 	}
 	return &WebClipResult{
@@ -379,8 +414,8 @@ func (c *Core) ClipWeb(input WebClipInput) (*WebClipResult, error) {
 	}, nil
 }
 
-// validWebClipToken accepts the hex tokens browser extensions generate.
-func validWebClipToken(token string) bool {
+// ValidWebClipToken accepts the hex tokens browser extensions generate.
+func ValidWebClipToken(token string) bool {
 	if len(token) < 32 || len(token) > 128 {
 		return false
 	}
@@ -397,7 +432,7 @@ func validWebClipToken(token string) bool {
 // the connection request in the app.
 func (c *Core) AddWebClipToken(token, client string) error {
 	token = strings.TrimSpace(token)
-	if !validWebClipToken(token) {
+	if !ValidWebClipToken(token) {
 		return errors.New("接続トークンが不正です")
 	}
 	client = strings.TrimSpace(client)
@@ -406,6 +441,9 @@ func (c *Core) AddWebClipToken(token, client string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return err
+	}
 	for _, t := range c.dev.Settings.WebClip.Tokens {
 		if t.Token == token {
 			return nil
@@ -424,6 +462,9 @@ func (c *Core) HasWebClipToken(token string) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
 	for _, t := range c.dev.Settings.WebClip.Tokens {
 		if subtle.ConstantTimeCompare([]byte(t.Token), []byte(token)) == 1 {
 			return true
@@ -436,6 +477,9 @@ func (c *Core) HasWebClipToken(token string) bool {
 func (c *Core) ClearWebClipTokens() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.checkOpenLocked(); err != nil {
+		return err
+	}
 	if len(c.dev.Settings.WebClip.Tokens) == 0 {
 		return nil
 	}

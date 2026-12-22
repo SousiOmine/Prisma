@@ -12,8 +12,9 @@ import (
 // with the window hidden and keeps Prisma in the background.
 const autostartFlag = "--autostart"
 
-// autostartIdentifier names the login item on every platform.
-const autostartIdentifier = "com.sousiomine.prisma"
+// appIdentifier names Prisma to the OS. It is the login item's identifier on
+// every platform and the single-instance key on desktop.
+const appIdentifier = "com.sousiomine.prisma"
 
 // AutostartStatus is the login autostart setting shown in the settings screen.
 type AutostartStatus struct {

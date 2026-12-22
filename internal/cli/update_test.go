@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SousiOmine/Prisma/internal/release"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
@@ -55,8 +56,8 @@ func newFakeUpdateServer(t *testing.T, tag, body string, assets []releaseAsset) 
 		f.blobs[a.name] = a.data
 		f.order = append(f.order, a.name)
 	}
-	f.blobs["SHA256SUMS"] = []byte(sums.String())
-	f.order = append(f.order, "SHA256SUMS")
+	f.blobs[release.ChecksumAsset] = []byte(sums.String())
+	f.order = append(f.order, release.ChecksumAsset)
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -69,7 +70,7 @@ func (f *fakeUpdateServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case r.URL.Path == "/repos/SousiOmine/Prisma/releases/latest":
+	case r.URL.Path == "/repos/"+release.Repository+"/releases/latest":
 		assets := make([]map[string]any, 0, len(f.order))
 		for i, name := range f.order {
 			assets = append(assets, map[string]any{
@@ -322,7 +323,7 @@ func TestUpdateRejectsBadChecksum(t *testing.T) {
 	srv := newFakeUpdateServer(t, "v0.2.0", "", []releaseAsset{asset})
 	t.Setenv("PRISMA_UPDATE_API_BASE", srv.srv.URL)
 	// Corrupt the published digest.
-	srv.blobs["SHA256SUMS"] = []byte(strings.Repeat("0", 64) + "  " + asset.name + "\n")
+	srv.blobs[release.ChecksumAsset] = []byte(strings.Repeat("0", 64) + "  " + asset.name + "\n")
 
 	exe := filepath.Join(t.TempDir(), "prisma")
 	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {

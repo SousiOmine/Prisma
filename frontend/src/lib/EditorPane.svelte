@@ -1,11 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Editor } from '@tiptap/core';
-  import StarterKit from '@tiptap/starter-kit';
-  import { TaskItem, TaskList } from '@tiptap/extension-list';
-  import { Image } from '@tiptap/extension-image';
-  import { TableKit } from '@tiptap/extension-table';
-  import { Placeholder } from '@tiptap/extensions';
+  import type { LucideIcon } from '@lucide/svelte';
   import {
     Bold,
     ChevronLeft,
@@ -29,9 +25,9 @@
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { MemoDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { errorMessage, formatFullDate } from './format';
-  import { BlockIndent, currentBlockIndent } from './indent';
-  import { TableCellMenu } from './tableCellMenu';
-  import { TableColumnResizeFix } from './tableResize';
+  import { currentBlockIndent } from './indent';
+  import { createEditorExtensions } from './editorExtensions';
+  import './editorShared.css';
 
   interface Props {
     memo: MemoDetail;
@@ -112,20 +108,10 @@
     editorEl.addEventListener('focusout', onEditorFocusOut);
     const e = new Editor({
       element: editorEl,
-      extensions: [
-        StarterKit.configure({
-          heading: { levels: [1, 2, 3] },
-          link: { openOnClick: false, autolink: true },
-        }),
-        BlockIndent,
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        TableKit.configure({ table: { resizable: true } }),
-        TableColumnResizeFix,
-        Image.configure({}),
-        TableCellMenu,
-        Placeholder.configure({ placeholder: 'ここに書き留める…' }),
-      ],
+      extensions: createEditorExtensions({
+        resizableTables: true,
+        placeholder: 'ここに書き留める…',
+      }),
       content: memo.bodyHtml || '',
       onUpdate: () => {
         if (!applying) markDirty();
@@ -324,6 +310,163 @@
   function insertTable() {
     editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
   }
+
+  // 書式ツールバーのボタン。並び順と区切り線の位置はこの配列だけで決める。
+  type ToolbarButton = {
+    kind: 'button';
+    icon: LucideIcon;
+    /** aria-label。各ボタンで一意なので {#each} のキーにも使う。 */
+    label: string;
+    title: string;
+    /** トグルボタンの状態。aria-pressed と class:is-active に使う。 */
+    pressed?: boolean;
+    disabled?: boolean;
+    run: () => void;
+  };
+  type ToolbarItem = ToolbarButton | { kind: 'separator' };
+
+  const toolbarItems = $derived<ToolbarItem[]>([
+    {
+      kind: 'button',
+      icon: Undo2,
+      label: '元に戻す',
+      title: `元に戻す (${mod}Z)`,
+      disabled: !marks.canUndo,
+      run: () => editor?.chain().focus().undo().run(),
+    },
+    {
+      kind: 'button',
+      icon: Redo2,
+      label: 'やり直す',
+      title: `やり直す (${mod}Shift+Z)`,
+      disabled: !marks.canRedo,
+      run: () => editor?.chain().focus().redo().run(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'button',
+      icon: Bold,
+      label: '太字',
+      title: `太字 (${mod}B)`,
+      pressed: marks.bold,
+      run: () => editor?.chain().focus().toggleBold().run(),
+    },
+    {
+      kind: 'button',
+      icon: Italic,
+      label: '斜体',
+      title: `斜体 (${mod}I)`,
+      pressed: marks.italic,
+      run: () => editor?.chain().focus().toggleItalic().run(),
+    },
+    {
+      kind: 'button',
+      icon: Underline,
+      label: '下線',
+      title: `下線 (${mod}U)`,
+      pressed: marks.underline,
+      run: () => editor?.chain().focus().toggleUnderline().run(),
+    },
+    {
+      kind: 'button',
+      icon: Strikethrough,
+      label: '取り消し線',
+      title: '取り消し線',
+      pressed: marks.strike,
+      run: () => editor?.chain().focus().toggleStrike().run(),
+    },
+    {
+      kind: 'button',
+      icon: Code,
+      label: 'インラインコード',
+      title: 'インラインコード',
+      pressed: marks.code,
+      run: () => editor?.chain().focus().toggleCode().run(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'button',
+      icon: Heading2,
+      label: '見出し',
+      title: '見出し',
+      pressed: marks.h2,
+      run: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(),
+    },
+    {
+      kind: 'button',
+      icon: List,
+      label: '箇条書き',
+      title: '箇条書き',
+      pressed: marks.bullet,
+      run: () => editor?.chain().focus().toggleBulletList().run(),
+    },
+    {
+      kind: 'button',
+      icon: ListOrdered,
+      label: '番号付きリスト',
+      title: '番号付きリスト',
+      pressed: marks.ordered,
+      run: () => editor?.chain().focus().toggleOrderedList().run(),
+    },
+    {
+      kind: 'button',
+      icon: ListTodo,
+      label: 'チェックリスト',
+      title: 'チェックリスト',
+      pressed: marks.task,
+      run: () => editor?.chain().focus().toggleTaskList().run(),
+    },
+    {
+      kind: 'button',
+      icon: TextQuote,
+      label: '引用',
+      title: '引用',
+      pressed: marks.quote,
+      run: () => editor?.chain().focus().toggleBlockquote().run(),
+    },
+    {
+      kind: 'button',
+      icon: SquareCode,
+      label: 'コードブロック',
+      title: 'コードブロック',
+      pressed: marks.codeBlock,
+      run: () => editor?.chain().focus().toggleCodeBlock().run(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'button',
+      icon: IndentDecrease,
+      label: 'インデントを減らす',
+      title: 'インデントを減らす (Shift+Tab)',
+      disabled: !marks.canOutdent,
+      run: () => editor?.chain().focus().outdentBlock().run(),
+    },
+    {
+      kind: 'button',
+      icon: IndentIncrease,
+      label: 'インデントを増やす',
+      title: 'インデントを増やす (Tab)',
+      disabled: !marks.canIndent,
+      run: () => editor?.chain().focus().indentBlock().run(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'button',
+      icon: Minus,
+      label: '区切り線',
+      title: '区切り線',
+      run: () => editor?.chain().focus().setHorizontalRule().run(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'button',
+      icon: Table2,
+      label: '表を挿入',
+      title: '表を挿入',
+      pressed: marks.table,
+      run: insertTable,
+    },
+  ]);
 
   // セルの右端に出る3点ボタンのクリック。カーソルをそのセルへ移してメニューを開く。
   function onEditorClick(e: MouseEvent) {
@@ -547,79 +690,25 @@
   </div>
 
   <div class="toolbar" role="toolbar" aria-label="書式">
-    <button class="tool-btn" tabindex="-1" title={`元に戻す (${mod}Z)`} aria-label="元に戻す" disabled={!marks.canUndo}
-      onclick={() => editor?.chain().focus().undo().run()}>
-      <Undo2 size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" title={`やり直す (${mod}Shift+Z)`} aria-label="やり直す" disabled={!marks.canRedo}
-      onclick={() => editor?.chain().focus().redo().run()}>
-      <Redo2 size={17} />
-    </button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.bold} title={`太字 (${mod}B)`} aria-label="太字" aria-pressed={marks.bold}
-      onclick={() => editor?.chain().focus().toggleBold().run()}>
-      <Bold size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.italic} title={`斜体 (${mod}I)`} aria-label="斜体" aria-pressed={marks.italic}
-      onclick={() => editor?.chain().focus().toggleItalic().run()}>
-      <Italic size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.underline} title={`下線 (${mod}U)`} aria-label="下線" aria-pressed={marks.underline}
-      onclick={() => editor?.chain().focus().toggleUnderline().run()}>
-      <Underline size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.strike} title="取り消し線" aria-label="取り消し線" aria-pressed={marks.strike}
-      onclick={() => editor?.chain().focus().toggleStrike().run()}>
-      <Strikethrough size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.code} title="インラインコード" aria-label="インラインコード" aria-pressed={marks.code}
-      onclick={() => editor?.chain().focus().toggleCode().run()}>
-      <Code size={17} />
-    </button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.h2} title="見出し" aria-label="見出し" aria-pressed={marks.h2}
-      onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>
-      <Heading2 size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.bullet} title="箇条書き" aria-label="箇条書き" aria-pressed={marks.bullet}
-      onclick={() => editor?.chain().focus().toggleBulletList().run()}>
-      <List size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.ordered} title="番号付きリスト" aria-label="番号付きリスト" aria-pressed={marks.ordered}
-      onclick={() => editor?.chain().focus().toggleOrderedList().run()}>
-      <ListOrdered size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.task} title="チェックリスト" aria-label="チェックリスト" aria-pressed={marks.task}
-      onclick={() => editor?.chain().focus().toggleTaskList().run()}>
-      <ListTodo size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.quote} title="引用" aria-label="引用" aria-pressed={marks.quote}
-      onclick={() => editor?.chain().focus().toggleBlockquote().run()}>
-      <TextQuote size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.codeBlock} title="コードブロック" aria-label="コードブロック" aria-pressed={marks.codeBlock}
-      onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>
-      <SquareCode size={17} />
-    </button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" tabindex="-1" title="インデントを減らす (Shift+Tab)" aria-label="インデントを減らす" disabled={!marks.canOutdent}
-      onclick={() => editor?.chain().focus().outdentBlock().run()}>
-      <IndentDecrease size={17} />
-    </button>
-    <button class="tool-btn" tabindex="-1" title="インデントを増やす (Tab)" aria-label="インデントを増やす" disabled={!marks.canIndent}
-      onclick={() => editor?.chain().focus().indentBlock().run()}>
-      <IndentIncrease size={17} />
-    </button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" tabindex="-1" title="区切り線" aria-label="区切り線"
-      onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
-      <Minus size={17} />
-    </button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button class="tool-btn" tabindex="-1" class:is-active={marks.table} title="表を挿入" aria-label="表を挿入" aria-pressed={marks.table}
-      onclick={insertTable}>
-      <Table2 size={17} />
-    </button>
+    {#each toolbarItems as item, index (item.kind === 'separator' ? `sep-${index}` : item.label)}
+      {#if item.kind === 'separator'}
+        <span class="tool-sep" aria-hidden="true"></span>
+      {:else}
+        {@const Icon = item.icon}
+        <button
+          class="tool-btn"
+          class:is-active={item.pressed}
+          tabindex="-1"
+          title={item.title}
+          aria-label={item.label}
+          aria-pressed={item.pressed}
+          disabled={item.disabled}
+          onclick={item.run}
+        >
+          <Icon size={17} />
+        </button>
+      {/if}
+    {/each}
   </div>
 
   {#if cellMenu}
@@ -650,87 +739,8 @@
     background: var(--bg);
   }
 
-  .ed-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 46px;
-    padding: 0 18px 0 28px;
-    flex-shrink: 0;
-  }
-
-  .back-btn {
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    margin-left: -10px;
-    border-radius: 50%;
-    color: var(--text-secondary);
-    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
-  }
-
-  .back-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .back-btn:active {
-    transform: scale(0.88);
-  }
-
-  .ed-meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--text-tertiary);
-    white-space: nowrap;
-  }
-
   .meta-save.error {
     color: var(--accent-ink);
-  }
-
-  .meta-dot {
-    opacity: 0.6;
-  }
-
-  .ed-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    scroll-behavior: smooth;
-    overscroll-behavior: contain;
-  }
-
-  .ed-inner {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 8px 56px 56px;
-  }
-
-  .title-input {
-    display: block;
-    width: 100%;
-    margin: 0 0 4px;
-    padding: 4px 0 8px;
-    border: none;
-    outline: none;
-    background: transparent;
-    font-family: inherit;
-    font-size: 28px;
-    font-weight: 700;
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-    color: var(--text);
-  }
-
-  .title-input::placeholder {
-    color: var(--text-tertiary);
-    opacity: 0.75;
   }
 
   .toolbar {
@@ -825,24 +835,7 @@
     background: var(--border);
   }
 
-  .editor-content {
-    padding-top: 2px;
-  }
-
   @media (max-width: 840px) {
-    .ed-head {
-      height: 42px;
-      padding: 0 10px;
-    }
-
-    .ed-inner {
-      padding: 4px 16px 32px;
-    }
-
-    .title-input {
-      font-size: 24px;
-    }
-
     /* 狭い画面では書式ボタンを 9 個 × 2 段に並べる。 */
     .toolbar {
       display: grid;

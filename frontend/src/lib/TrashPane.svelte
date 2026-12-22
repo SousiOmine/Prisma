@@ -1,14 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Editor } from '@tiptap/core';
-  import StarterKit from '@tiptap/starter-kit';
-  import { TaskItem, TaskList } from '@tiptap/extension-list';
-  import { Image } from '@tiptap/extension-image';
-  import { TableKit } from '@tiptap/extension-table';
   import { ChevronLeft, RotateCcw, Trash2 } from '@lucide/svelte';
   import type { TrashDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatFullDate } from './format';
-  import { BlockIndent } from './indent';
+  import { createEditorExtensions } from './editorExtensions';
+  import './editorShared.css';
 
   interface Props {
     entry: TrashDetail;
@@ -28,17 +25,8 @@
     const e = new Editor({
       element: editorEl,
       editable: false,
-      extensions: [
-        StarterKit.configure({
-          heading: { levels: [1, 2, 3] },
-          link: { openOnClick: false, autolink: true },
-        }),
-        BlockIndent,
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        TableKit.configure({ table: { resizable: false } }),
-        Image.configure({}),
-      ],
+      // 読み取り専用。表の列幅変更・セルメニュー・プレースホルダーは付かない。
+      extensions: createEditorExtensions(),
       content: entry.bodyHtml || '',
     });
     editor = e;
@@ -93,88 +81,15 @@
     background: var(--bg);
   }
 
-  .ed-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 46px;
-    padding: 0 18px 0 28px;
-    flex-shrink: 0;
-  }
-
-  .back-btn {
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    margin-left: -10px;
-    border-radius: 50%;
-    color: var(--text-secondary);
-    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
-  }
-
-  .back-btn:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .back-btn:active {
-    transform: scale(0.88);
-  }
-
+  /* 共通の .ed-meta に、長い「元の場所」を省略して収める指定を足す。 */
   .ed-meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
     overflow: hidden;
-    font-size: 12px;
-    color: var(--text-tertiary);
-    white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   .meta-origin {
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .meta-dot {
-    opacity: 0.6;
-  }
-
-  .ed-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    scroll-behavior: smooth;
-    overscroll-behavior: contain;
-  }
-
-  .ed-inner {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 8px 56px 56px;
-  }
-
-  .title-text {
-    margin: 0 0 4px;
-    padding: 4px 0 8px;
-    font-size: 28px;
-    font-weight: 700;
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-    color: var(--text);
-    overflow-wrap: anywhere;
-  }
-
-  .title-text.untitled {
-    color: var(--text-tertiary);
-  }
-
-  .editor-content {
-    padding-top: 2px;
   }
 
   .trash-actions {
@@ -222,19 +137,6 @@
   }
 
   @media (max-width: 840px) {
-    .ed-head {
-      height: 42px;
-      padding: 0 10px;
-    }
-
-    .ed-inner {
-      padding: 4px 16px 32px;
-    }
-
-    .title-text {
-      font-size: 24px;
-    }
-
     .trash-actions {
       padding: 8px 12px;
     }

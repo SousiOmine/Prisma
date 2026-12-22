@@ -144,7 +144,7 @@ func opError(err error) error {
 	if errors.As(err, &pe) || errors.Is(err, os.ErrPermission) {
 		return &cliError{Code: "io_error", Message: msg, Exit: 3}
 	}
-	if strings.Contains(msg, "見つかりません") {
+	if errors.Is(err, core.ErrNotFound) {
 		return &cliError{Code: "not_found", Message: msg, Exit: 2}
 	}
 	return &cliError{Code: "failed", Message: msg, Exit: 1}

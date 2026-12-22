@@ -7,6 +7,7 @@
   } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import type { Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
+  import ContextMenuContent from './ContextMenuContent.svelte';
 
   interface Props {
     appState: State;
@@ -113,6 +114,12 @@
     if (ok) cancel();
   }
 
+  const notebookMenu = (nb: FlatNotebook) => [
+    { label: '名前を変更', icon: Pencil, onSelect: () => onRenameNotebook(nb) },
+    { label: 'サブノートブックを追加', icon: FolderPlus, onSelect: () => startCreate(nb.id) },
+    { label: '削除', icon: Trash2, danger: true, separatorBefore: true, onSelect: () => onDeleteNotebook(nb) },
+  ];
+
   function openMenuFromKeyboard(e: KeyboardEvent) {
     if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
     const el = e.currentTarget as HTMLElement;
@@ -182,7 +189,7 @@
 
       {#each notebooks as nb (nb.id)}
         <ContextMenu.Root>
-          <ContextMenu.Trigger class="nb-context-trigger">
+          <ContextMenu.Trigger class="ctx-trigger">
             <div class="nb-row" style="--depth:{nb.depth}">
               <button
                 class="nav-item"
@@ -196,23 +203,7 @@
               </button>
             </div>
           </ContextMenu.Trigger>
-          <ContextMenu.Portal>
-            <ContextMenu.Content class="nb-context-menu" sideOffset={4}>
-              <ContextMenu.Item class="nb-menu-item" textValue="名前を変更" onSelect={() => onRenameNotebook(nb)}>
-                <Pencil size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>名前を変更</span>
-              </ContextMenu.Item>
-              <ContextMenu.Item class="nb-menu-item" textValue="サブノートブックを追加" onSelect={() => startCreate(nb.id)}>
-                <FolderPlus size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>サブノートブックを追加</span>
-              </ContextMenu.Item>
-              <ContextMenu.Separator class="nb-menu-separator" />
-              <ContextMenu.Item class="nb-menu-item danger" textValue="削除" onSelect={() => onDeleteNotebook(nb)}>
-                <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>削除</span>
-              </ContextMenu.Item>
-            </ContextMenu.Content>
-          </ContextMenu.Portal>
+          <ContextMenuContent items={notebookMenu(nb)} compact />
         </ContextMenu.Root>
         {#if creating && creating.libraryId === activeLibraryId && creating.parentId === nb.id}
           {@render nameInput(nb.depth + 1)}
@@ -583,11 +574,6 @@
     align-items: center;
   }
 
-  :global(.nb-context-trigger) {
-    display: block;
-    width: 100%;
-  }
-
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
@@ -599,48 +585,6 @@
 
   .nb-row:hover > .nav-item:not(.active) {
     background: var(--bg-hover);
-  }
-
-  :global(.nb-context-menu) {
-    z-index: 60;
-    animation: menu-in 0.16s var(--ease-out);
-    min-width: 196px;
-    padding: 5px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--bg);
-    box-shadow: var(--shadow-md);
-  }
-
-  :global(.nb-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 7px 9px;
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--text);
-    user-select: none;
-  }
-
-  :global(.nb-menu-item[data-highlighted]) {
-    background: var(--bg-hover);
-  }
-
-  :global(.nb-menu-item.danger) {
-    color: var(--accent-ink);
-  }
-
-  :global(.nb-menu-item svg) {
-    flex-shrink: 0;
-    opacity: 0.78;
-  }
-
-  :global(.nb-menu-separator) {
-    height: 1px;
-    margin: 4px 7px;
-    background: var(--border);
   }
 
   .new-nb {
