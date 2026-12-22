@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	stdhtml "html"
@@ -33,10 +34,11 @@ const (
 	clipMaxImageBytes = 5 << 20
 	clipMaxImageTotal = 16 << 20
 	clipUserAgent     = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 Prisma/0.1"
-	// clipPreviewUserAgent is what X (and many other sites) show a link
-	// preview: a server-rendered page whose og: tags carry the post text.
-	clipPreviewUserAgent = "Twitterbot/1.0"
 )
+
+// clipOEmbedURL is X's public oEmbed endpoint. It is a variable so tests
+// can point it at a local server.
+var clipOEmbedURL = "https://publish.twitter.com/oembed"
 
 var (
 	clipClient     = &http.Client{Timeout: 25 * time.Second}
@@ -259,7 +261,13 @@ type clipPage struct {
 // page. The page is nil when the page could not be fetched or has no readable
 // content; the caller then saves a link-only memo.
 func clipWebPageFor(target, subject string) (string, *clipPage) {
-	page, err := fetchWebPage(target)
+	var page *clipPage
+	var err error
+	if clipXStatusURL(target) {
+		page, err = fetchXPost(target)
+	} else {
+		page, err = fetchWebPage(target)
+	}
 	if err != nil || page == nil || (page.title == "" && len(page.blocks) == 0) {
 		title := subject
 		if title == "" {
@@ -353,29 +361,12 @@ func writeClipBlocks(b *strings.Builder, blocks []clipBlock) {
 	}
 }
 
-// fetchWebPage downloads a page once as an ordinary browser. A page that
-// gets its text from JavaScript comes back empty; many such sites still
-// serve a page with the text and picture to link-preview crawlers, so a
-// page without any text is fetched a second time that way.
 func fetchWebPage(rawURL string) (*clipPage, error) {
-	page, err := fetchWebPageAs(rawURL, clipUserAgent)
-	if err != nil {
-		return nil, err
-	}
-	if len(page.blocks) == 0 && page.description == "" {
-		if alt, aerr := fetchWebPageAs(rawURL, clipPreviewUserAgent); aerr == nil && alt != nil && (len(alt.blocks) > 0 || alt.description != "") {
-			return alt, nil
-		}
-	}
-	return page, nil
-}
-
-func fetchWebPageAs(rawURL, userAgent string) (*clipPage, error) {
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", clipUserAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
 	resp, err := clipClient.Do(req)
 	if err != nil {
@@ -406,6 +397,120 @@ func fetchWebPageAs(rawURL, userAgent string) (*clipPage, error) {
 	}
 	pageURL := resp.Request.URL.String()
 	return extractClipPage(root, pageURL), nil
+}
+
+// clipXStatusURL reports a post URL on X or the old Twitter domain.
+func clipXStatusURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com":
+	default:
+		return false
+	}
+	return strings.Contains(u.Path, "/status/")
+}
+
+// fetchXPost reads a post through X's oEmbed endpoint, the public interface
+// X documents for embedding posts. An ordinary request to x.com only gets a
+// JavaScript shell, so this is the supported way to get the post text.
+func fetchXPost(rawURL string) (*clipPage, error) {
+	q := url.Values{}
+	q.Set("url", rawURL)
+	q.Set("omit_script", "1")
+	req, err := http.NewRequest(http.MethodGet, clipOEmbedURL+"?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := clipClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var data struct {
+		AuthorName string `json:"author_name"`
+		AuthorURL  string `json:"author_url"`
+		HTML       string `json:"html"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
+		return nil, err
+	}
+	return xPostPage(data.AuthorName, data.AuthorURL, data.HTML), nil
+}
+
+// xPostPage turns the blockquote X's oEmbed reply carries into the same
+// clipPage the HTML extractor builds: the post text, then the author and
+// the date.
+func xPostPage(authorName, authorURL, embedHTML string) *clipPage {
+	page := &clipPage{}
+	authorName = cleanClipText(authorName)
+	handle := ""
+	if u, err := url.Parse(authorURL); err == nil {
+		handle = strings.Trim(u.Path, "/")
+		if i := strings.Index(handle, "/"); i >= 0 {
+			handle = handle[:i]
+		}
+		if strings.HasPrefix(handle, "@") {
+			handle = handle[1:]
+		}
+	}
+	switch {
+	case authorName != "" && handle != "":
+		page.title = authorName + " (@" + handle + ") on X"
+	case authorName != "":
+		page.title = authorName + " on X"
+	}
+	root, err := html.Parse(strings.NewReader(embedHTML))
+	if err != nil {
+		return page
+	}
+	var postText string
+	var anchors []string
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if n.Data == "p" && postText == "" {
+				postText = cleanClipText(clipNodeText(n))
+			}
+			if n.Data == "a" {
+				anchors = append(anchors, cleanClipText(clipNodeText(n)))
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(root)
+	// The last link of the blockquote is the post date; earlier links, if
+	// any, are part of the post text.
+	dateText := ""
+	if len(anchors) > 0 {
+		dateText = anchors[len(anchors)-1]
+	}
+	if postText != "" {
+		page.blocks = append(page.blocks, clipBlock{kind: "p", text: postText})
+	}
+	author := authorName
+	if handle != "" {
+		if author != "" {
+			author += " (@" + handle + ")"
+		} else {
+			author = "@" + handle
+		}
+	}
+	if author != "" {
+		page.blocks = append(page.blocks, clipBlock{kind: "p", text: author})
+	}
+	if dateText != "" {
+		page.blocks = append(page.blocks, clipBlock{kind: "p", text: dateText})
+	}
+	return page
 }
 
 func extractClipPage(root *html.Node, pageURL string) *clipPage {

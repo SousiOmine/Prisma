@@ -220,34 +220,49 @@ func TestClipDescriptionNotDuplicated(t *testing.T) {
 	}
 }
 
-// A page that only renders text with JavaScript comes back empty on the
-// first fetch. It is fetched again as a link preview, where sites such as X
-// serve the post text in og: tags.
-func TestFetchWebPagePreviewFallback(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/post", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.Header.Get("User-Agent") == clipUserAgent {
-			io.WriteString(w, `<!doctype html><html><head><title>X</title></head><body><div id="app"></div></body></html>`)
+// X's oEmbed reply is turned into the post text, its author and the date.
+func TestFetchXPost(t *testing.T) {
+	old := clipOEmbedURL
+	defer func() { clipOEmbedURL = old }()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("url") != "https://x.com/jack/status/20" {
+			http.NotFound(w, r)
 			return
 		}
-		io.WriteString(w, `<!doctype html><html><head><title>山田 on X</title>
-<meta property="og:title" content="山田 (@yamada) on X">
-<meta property="og:description" content="今日のメモ">
-<meta property="og:image" content="https://example.com/media/pic.jpg">
-</head><body></body></html>`)
-	})
-	ts := httptest.NewServer(mux)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"author_name":"jack","author_url":"https://x.com/jack","html":"<blockquote class=\"twitter-tweet\"><p lang=\"en\" dir=\"ltr\">just setting up my twttr</p>&mdash; jack (@jack) <a href=\"https://x.com/jack/status/20\">March 21, 2006</a></blockquote>"}`)
+	}))
 	defer ts.Close()
+	clipOEmbedURL = ts.URL
 
-	page, err := fetchWebPage(ts.URL + "/post")
+	page, err := fetchXPost("https://x.com/jack/status/20")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.title != "山田 (@yamada) on X" || page.description != "今日のメモ" {
-		t.Fatalf("title = %q, description = %q", page.title, page.description)
+	if page.title != "jack (@jack) on X" {
+		t.Errorf("title = %q", page.title)
 	}
-	if len(page.images) != 1 || page.images[0].src != "https://example.com/media/pic.jpg" {
-		t.Fatalf("images = %+v", page.images)
+	want := "just setting up my twttr|jack (@jack)|March 21, 2006"
+	if got := strings.Join(clipBlockTexts(page), "|"); got != want {
+		t.Errorf("blocks = %q, want %q", got, want)
+	}
+
+	// A link inside the post text is not mistaken for the date.
+	page = xPostPage("山田", "https://x.com/yamada", `<blockquote><p>写真 <a href="https://t.co/x">pic.twitter.com/x</a></p>&mdash; 山田 (@yamada) <a href="https://x.com/yamada/status/1">2026年12月23日</a></blockquote>`)
+	if got := strings.Join(clipBlockTexts(page), "|"); got != "写真 pic.twitter.com/x|山田 (@yamada)|2026年12月23日" {
+		t.Errorf("blocks = %q", got)
+	}
+}
+
+func TestClipXStatusURL(t *testing.T) {
+	for _, u := range []string{"https://x.com/jack/status/20", "https://twitter.com/jack/status/20", "https://mobile.x.com/jack/status/20?s=20"} {
+		if !clipXStatusURL(u) {
+			t.Errorf("clipXStatusURL(%q) = false", u)
+		}
+	}
+	for _, u := range []string{"https://x.com/jack", "https://example.com/a/status/1", "https://notx.com/jack/status/20"} {
+		if clipXStatusURL(u) {
+			t.Errorf("clipXStatusURL(%q) = true", u)
+		}
 	}
 }
