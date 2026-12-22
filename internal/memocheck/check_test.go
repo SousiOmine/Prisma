@@ -92,6 +92,14 @@ func checkReport(t *testing.T, r Report) {
 	}
 }
 
+func TestFileIndentedParagraphIsValid(t *testing.T) {
+	r := checkHTML(t, memoHTML("<p data-indent=\"2\">字下げ</p><h2 data-indent=\"1\">見出し</h2>"))
+	checkReport(t, r)
+	if !r.Valid {
+		t.Fatalf("Valid = false, errors = %+v", r.Errors)
+	}
+}
+
 func TestFileValidMemo(t *testing.T) {
 	r := checkHTML(t, memoHTML("<p>本文</p>"))
 	checkReport(t, r)

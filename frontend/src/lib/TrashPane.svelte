@@ -8,6 +8,7 @@
   import { ChevronLeft, RotateCcw, Trash2 } from '@lucide/svelte';
   import type { TrashDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatFullDate } from './format';
+  import { BlockIndent } from './indent';
 
   interface Props {
     entry: TrashDetail;
@@ -32,6 +33,7 @@
           heading: { levels: [1, 2, 3] },
           link: { openOnClick: false, autolink: true },
         }),
+        BlockIndent,
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: false } }),

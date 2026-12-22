@@ -254,6 +254,14 @@ a {
   margin: 0 0 0.85em;
 }
 
+/* 段落・見出しのインデント。Tabや書式ツールバーで data-indent を付ける。 */
+.editor-content .tiptap [data-indent='1'] { margin-left: 1.5rem; }
+.editor-content .tiptap [data-indent='2'] { margin-left: 3rem; }
+.editor-content .tiptap [data-indent='3'] { margin-left: 4.5rem; }
+.editor-content .tiptap [data-indent='4'] { margin-left: 6rem; }
+.editor-content .tiptap [data-indent='5'] { margin-left: 7.5rem; }
+.editor-content .tiptap [data-indent='6'] { margin-left: 9rem; }
+
 .editor-content .tiptap h1,
 .editor-content .tiptap h2,
 .editor-content .tiptap h3 {

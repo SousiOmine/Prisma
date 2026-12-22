@@ -11,6 +11,8 @@
     ChevronLeft,
     Code,
     Heading2,
+    IndentDecrease,
+    IndentIncrease,
     Italic,
     List,
     ListOrdered,
@@ -27,6 +29,7 @@
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { MemoDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { errorMessage, formatFullDate } from './format';
+  import { BlockIndent, currentBlockIndent } from './indent';
   import { TableCellMenu } from './tableCellMenu';
 
   interface Props {
@@ -64,6 +67,8 @@
     code: false,
     codeBlock: false,
     table: false,
+    canIndent: false,
+    canOutdent: false,
     canUndo: false,
     canRedo: false,
   });
@@ -100,6 +105,7 @@
   onMount(() => {
     editorEl.addEventListener('click', onEditorClick);
     editorEl.addEventListener('keydown', onEditorKeydown);
+    editorEl.addEventListener('keydown', onEditorKeydownCapture, true);
     editorEl.addEventListener('compositionstart', onEditorCompositionStart);
     editorEl.addEventListener('compositionend', onEditorCompositionEnd);
     editorEl.addEventListener('focusout', onEditorFocusOut);
@@ -110,6 +116,7 @@
           heading: { levels: [1, 2, 3] },
           link: { openOnClick: false, autolink: true },
         }),
+        BlockIndent,
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: true } }),
@@ -139,6 +146,7 @@
       failedSaves.clear();
       editorEl.removeEventListener('click', onEditorClick);
       editorEl.removeEventListener('keydown', onEditorKeydown);
+      editorEl.removeEventListener('keydown', onEditorKeydownCapture, true);
       editorEl.removeEventListener('compositionstart', onEditorCompositionStart);
       editorEl.removeEventListener('compositionend', onEditorCompositionEnd);
       editorEl.removeEventListener('focusout', onEditorFocusOut);
@@ -305,6 +313,8 @@
     marks.code = e.isActive('code');
     marks.codeBlock = e.isActive('codeBlock');
     marks.table = e.isActive('table');
+    marks.canIndent = e.can().indentBlock();
+    marks.canOutdent = e.can().outdentBlock();
     marks.canUndo = e.can().undo();
     marks.canRedo = e.can().redo();
   }
@@ -390,12 +400,40 @@
   }
 
   // Keep Tab inside the editor content. Tiptap handles Tab in lists and
-  // tables first; elsewhere the browser would move focus to the formatting
-  // toolbar below. Shift+Tab still goes back to the title.
+  // tables first; elsewhere Tab indents the current block or selection and
+  // Shift+Tab outdents. At indent 0, Shift+Tab still goes back to the title.
   function onEditorKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Tab' || e.shiftKey || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const isTab = e.key === 'Tab' || e.key === 'ISO_Left_Tab';
+    if (!isTab || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button')) return;
+    const backwards = e.shiftKey || e.key === 'ISO_Left_Tab';
+    if (backwards) return;
+    // Tiptap のショートカットが処理しなかった Tab でフォーカスを逃がさない。
     e.preventDefault();
+  }
+
+  // Enter on an empty indented line and Backspace at the start of an indented
+  // line clear the indentation before the normal editor handling runs.
+  function onEditorKeydownCapture(e: KeyboardEvent) {
+    if (e.key !== 'Enter' && e.key !== 'Backspace') return;
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button')) return;
+    const ed = editor;
+    if (!ed) return;
+    const info = currentBlockIndent(ed.state);
+    if (!info || info.indent <= 0) return;
+    if (e.key === 'Enter') {
+      // 空の字下げ行では字下げだけを先に外し、通常の Enter 処理へ渡す。
+      if (info.empty) ed.commands.clearBlockIndent();
+      return;
+    }
+    if (ed.state.selection.$from.parentOffset === 0 && ed.commands.outdentBlock()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }
 
   // While an IME is composing, keep saving and toolbar updates out of the
@@ -561,6 +599,16 @@
       onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>
       <SquareCode size={17} />
     </button>
+    <span class="tool-sep" aria-hidden="true"></span>
+    <button class="tool-btn" tabindex="-1" title="インデントを減らす (Shift+Tab)" aria-label="インデントを減らす" disabled={!marks.canOutdent}
+      onclick={() => editor?.chain().focus().outdentBlock().run()}>
+      <IndentDecrease size={17} />
+    </button>
+    <button class="tool-btn" tabindex="-1" title="インデントを増やす (Tab)" aria-label="インデントを増やす" disabled={!marks.canIndent}
+      onclick={() => editor?.chain().focus().indentBlock().run()}>
+      <IndentIncrease size={17} />
+    </button>
+    <span class="tool-sep" aria-hidden="true"></span>
     <button class="tool-btn" tabindex="-1" title="区切り線" aria-label="区切り線"
       onclick={() => editor?.chain().focus().setHorizontalRule().run()}>
       <Minus size={17} />
@@ -793,10 +841,10 @@
       font-size: 24px;
     }
 
-    /* 狭い画面では書式ボタンを大きくし、8 個 × 2 段に並べる。 */
+    /* 狭い画面では書式ボタンを 9 個 × 2 段に並べる。 */
     .toolbar {
       display: grid;
-      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-columns: repeat(9, minmax(0, 1fr));
       gap: 2px;
       padding: 6px 4px;
     }
@@ -807,8 +855,9 @@
 
     .tool-btn {
       justify-self: center;
-      width: 44px;
-      height: 44px;
+      width: 100%;
+      max-width: 44px;
+      height: 40px;
       border-radius: 11px;
     }
 
