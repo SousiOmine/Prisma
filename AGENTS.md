@@ -35,6 +35,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 ## 配布と更新
 
 - 配布は GitHub Releases。`v<version>` タグを push すると `.github/workflows/release.yml` が OS 別の成果物と `SHA256SUMS` を作って公開する。バージョンは `version.txt` を正とし、ワークフローがタグから注入する。
+- Firefox 拡張の XPI は `extension/pack_xpi.py` が `extension/dist/firefox` から作り、リリース資産に `prisma-webclip-firefox-<version>.xpi` として入る。バージョンは `extension/package.json` を正とし、アプリとは独立する。署名はしない。
 - 自動更新が使うのは `prisma_<platform>_<arch>.zip` か `.tar.gz` のアーカイブで、中身はトップレベルに実行ファイル 1 つ。macOS は `prisma.app` を zip にしたもの。形式は `pkg/updater` の抽出条件に合わせ、`updater.go` の `updaterAssetName` がこの名前だけを選ぶ。
 - インストーラーは Windows が NSIS（ユーザー単位、`prisma_windows_amd64_installer.exe`）、macOS が DMG（`prisma_darwin_<arch>.dmg`）、Linux が AppImage・deb・rpm。Linux は `-tags gtk3` でビルドし、deb と rpm の依存も GTK 3 と WebKit2GTK 4.1 に合わせる。
 - アプリ内更新は Wails の `pkg/updater` と GitHub provider。起動後と 6 時間ごとに確認し、見つかれば自動でダウンロードと検証まで行う。適用は利用者の確認後。状態は `prisma:update` イベントで画面に届く。設定画面の「この端末」から手動で確認したときは、確認の通信失敗も画面に表示する。

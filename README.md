@@ -46,4 +46,6 @@ bun run build
 
 In Chrome, load `extension/dist/chrome` from `chrome://extensions`. In Firefox, load `extension/dist/firefox/manifest.json` from `about:debugging`. On first use, click `Prismaと接続` in the popup and approve it in Prisma.
 
+Each release includes the Firefox XPI as `prisma-webclip-firefox-<version>.xpi`. It is unsigned: load it as a temporary add-on from `about:debugging`, or install it in Firefox ESR, Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`.
+
 Build instructions are in [AGENTS.md](AGENTS.md).

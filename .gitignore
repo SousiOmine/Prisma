@@ -22,3 +22,6 @@ build/android/.gradle/
 build/android/build/
 build/android/app/build/
 build/android/local.properties
+
+# 拡張のパッケージ出力
+extension/*.xpi
