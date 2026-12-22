@@ -31,6 +31,7 @@
   import { errorMessage, formatFullDate } from './format';
   import { BlockIndent, currentBlockIndent } from './indent';
   import { TableCellMenu } from './tableCellMenu';
+  import { TableColumnResizeFix } from './tableResize';
 
   interface Props {
     memo: MemoDetail;
@@ -120,6 +121,7 @@
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: true } }),
+        TableColumnResizeFix,
         Image.configure({}),
         TableCellMenu,
         Placeholder.configure({ placeholder: 'ここに書き留める…' }),

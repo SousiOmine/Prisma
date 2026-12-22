@@ -240,7 +240,7 @@ a {
   min-height: 46vh;
   outline: none;
   font-size: 16px;
-  line-height: 1.85;
+  line-height: 1.75;
   color: var(--text);
   overflow-wrap: anywhere;
   caret-color: var(--accent);
@@ -251,7 +251,7 @@ a {
 }
 
 .editor-content .tiptap p {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.55em;
 }
 
 /* 段落・見出しのインデント。Tabや書式ツールバーで data-indent を付ける。 */
@@ -285,7 +285,7 @@ a {
 
 .editor-content .tiptap ul,
 .editor-content .tiptap ol {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.55em;
   padding-left: 1.55em;
 }
 
@@ -298,7 +298,7 @@ a {
 }
 
 .editor-content .tiptap blockquote {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.55em;
   padding-left: 0.95em;
   border-left: 3px solid var(--border-strong);
   color: var(--text-secondary);
@@ -313,7 +313,7 @@ a {
 }
 
 .editor-content .tiptap pre {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.55em;
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--bg-plain);
@@ -386,12 +386,12 @@ a {
 }
 
 .editor-content .tiptap p.is-empty:first-child {
-  margin-bottom: 0.85em;
+  margin-bottom: 0.55em;
 }
 
 /* Tables. Cells are real HTML tables in the memo file. */
 .editor-content .tiptap .tableWrapper {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.55em;
   overflow-x: auto;
 }
 
