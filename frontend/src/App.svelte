@@ -69,6 +69,7 @@
   let confirm = $state<{
     title: string;
     message: string;
+    details?: string[];
     confirmLabel: string;
     action: () => Promise<void>;
   } | null>(null);
@@ -99,6 +100,7 @@
   const trashListSeq = latest();
   const trashOpenSeq = latest();
   const appearanceSeq = latest();
+  const notebookDeleteSeq = latest();
 
   const toast = createToast();
   const showToast = toast.show;
@@ -312,6 +314,7 @@
     listLoading = false;
     trashListSeq.invalidate();
     trashOpenSeq.invalidate();
+    notebookDeleteSeq.invalidate();
     renameTarget = null;
     renameBusy = false;
   }
@@ -560,6 +563,7 @@
 
   async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '') {
     await editorRef?.flush?.();
+    notebookDeleteSeq.invalidate();
     mobileNavOpen = false;
     if (libraryId !== activeLibraryId) {
       activeLibraryId = libraryId;
@@ -845,13 +849,13 @@
     }
   }
 
-  async function deleteNotebook(nb: FlatNotebook) {
+  async function deleteNotebook(nb: FlatNotebook, allowedOthers: string[] | null) {
     const lib = activeLibraryId;
     if (!lib) return;
     const affected = notebookSubtreeIds(notebooks, nb.id);
     try {
       await editorRef?.flush?.();
-      const count = await AppService.DeleteNotebook(lib, nb.id);
+      const count = await AppService.DeleteNotebook(lib, nb.id, allowedOthers);
       if (lib !== activeLibraryId) return;
       if (viewKind === 'notebook' && affected.has(viewNotebookId)) {
         viewKind = 'all';
@@ -892,16 +896,50 @@
     }
   }
 
-  function askDeleteNotebook(nb: FlatNotebook) {
+  // 確認文にパスを出すとき、改行や双方向制御文字で見た目が変わらないようにする。
+  function displayPath(p: string): string {
+    return p.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '\ufffd');
+  }
+
+  async function askDeleteNotebook(nb: FlatNotebook) {
+    const lib = activeLibraryId;
+    if (!lib || confirm || confirmBusy) return;
+    const seq = notebookDeleteSeq.begin();
+    let info;
+    try {
+      info = await AppService.GetNotebookDeleteInfo(lib, nb.id);
+    } catch (err) {
+      if (notebookDeleteSeq.isCurrent(seq)) showToast(errorMessage(err));
+      return;
+    }
+    if (!notebookDeleteSeq.isCurrent(seq) || lib !== activeLibraryId || !info || confirm || confirmBusy) return;
+    const rawOthers = info.others ?? [];
+    if (rawOthers.length === 0) {
+      confirm = {
+        title: 'ノートブックを削除',
+        message: `「${displayPath(nb.name)}」とサブノートブックを削除します。中のメモはゴミ箱に移動します。`,
+        confirmLabel: '削除',
+        action: async () => {
+          await deleteNotebook(nb, null);
+        },
+      };
+      return;
+    }
     confirm = {
       title: 'ノートブックを削除',
-      message: `「${nb.name}」とサブノートブックを削除します。中のメモはゴミ箱に移動します。`,
+      message: [
+        `「${displayPath(nb.name)}」とサブノートブックを削除します。`,
+        info.memos > 0 ? `中のメモ ${info.memos} 件はゴミ箱に移動します。` : '中のメモはありません。',
+        `メモ以外のファイルやフォルダが ${rawOthers.length} 件あり、これらも削除されます。`,
+      ].join('\n'),
+      details: rawOthers.map(displayPath),
       confirmLabel: '削除',
       action: async () => {
-        await deleteNotebook(nb);
+        await deleteNotebook(nb, rawOthers);
       },
     };
   }
+
 
   function askRemoveLibrary(lib: LibraryInfo) {
     confirm = {
@@ -1218,6 +1256,7 @@
     <ConfirmDialog
       title={confirm.title}
       message={confirm.message}
+      details={confirm.details}
       confirmLabel={confirm.confirmLabel}
       busy={confirmBusy}
       onConfirm={runConfirm}

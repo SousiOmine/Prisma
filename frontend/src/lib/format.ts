@@ -9,7 +9,8 @@ export function errorMessage(e: unknown): string {
   return message
     .replace(/^Error:\s*/, '')
     .replace(/^Binding call failed:\s*/, '')
-    .replace(/^Bound method returned an error:\s*/, '');
+    .replace(/^Bound method returned an error:\s*/, '')
+    .replace(/^vault:\s*/, '');
 }
 
 function toDate(iso: string): Date | null {

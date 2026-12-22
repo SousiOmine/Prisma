@@ -347,24 +347,66 @@ func (l *Library) EnsureNotebookPath(relDir string) error {
 	return nil
 }
 
-// DeleteNotebook moves every memo HTML file under relDir into the library
-// trash and removes the folder with its subfolders and notebook metadata. It
-// refuses to delete when the folder contains files that are not memos, so no
-// unknown data is lost.
-func (l *Library) DeleteNotebook(relDir string) (int, error) {
+// NotebookContents is what a notebook folder holds: memo files that move to
+// the trash when the notebook is deleted, and other entries that deleting it
+// would remove.
+type NotebookContents struct {
+	Memos  int      `json:"memos"`
+	Others []string `json:"others"`
+}
+
+// notebookFiles is the result of walking one notebook folder. Paths in memos
+// and others are relative to the library root; the rest are absolute.
+type notebookFiles struct {
+	memos     []string
+	others    []string
+	metaFiles []string
+	junkFiles []string
+	dirs      []string
+}
+
+// checkNotebookToDelete rejects the library root and paths that leave it.
+func (l *Library) checkNotebookToDelete(relDir string) (string, error) {
 	relDir = strings.Trim(relDir, "/")
-	if relDir == "" || relDir == "." || strings.HasPrefix(relDir, "..") {
-		return 0, errors.New("vault: cannot delete the library root")
+	if relDir == "" || relDir == "." {
+		return "", errors.New("vault: ライブラリのルートは削除できません")
 	}
+	if strings.ContainsRune(relDir, '\\') {
+		return "", errors.New("vault: ノートブックのパスが不正です")
+	}
+	cur := l.Root
+	for _, part := range strings.Split(relDir, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", errors.New("vault: ノートブックのパスが不正です")
+		}
+		cur = filepath.Join(cur, part)
+		st, err := os.Lstat(cur)
+		if err != nil {
+			return "", err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("vault: シンボリックリンクのノートブックは削除できません")
+		}
+	}
+	rel, err := filepath.Rel(l.Root, l.Abs(relDir))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("vault: ノートブックのパスが不正です")
+	}
+	return relDir, nil
+}
+
+// collectNotebook walks relDir and classifies its entries. Memo HTML files
+// that fail to decode count as others, so they are never silently dropped.
+func (l *Library) collectNotebook(relDir string) (*notebookFiles, error) {
 	root := l.Abs(relDir)
-	st, err := os.Stat(root)
+	st, err := os.Lstat(root)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if !st.IsDir() {
-		return 0, fmt.Errorf("vault: %s is not a folder", relDir)
+		return nil, fmt.Errorf("vault: %s はフォルダではありません", relDir)
 	}
-	var memos, others, metaFiles, junkFiles, dirs []string
+	files := &notebookFiles{}
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -376,10 +418,10 @@ func (l *Library) DeleteNotebook(relDir string) (int, error) {
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if p != root && isIgnoredDir(d.Name()) {
-				others = append(others, path.Join(relDir, rel))
+				files.others = append(files.others, path.Join(relDir, rel))
 				return filepath.SkipDir
 			}
-			dirs = append(dirs, p)
+			files.dirs = append(files.dirs, p)
 			return nil
 		}
 		name := d.Name()
@@ -387,49 +429,118 @@ func (l *Library) DeleteNotebook(relDir string) (int, error) {
 		case strings.EqualFold(path.Ext(name), MemoExt):
 			relPath := path.Join(relDir, rel)
 			if _, derr := l.ReadMemo(relPath); derr != nil {
-				others = append(others, relPath)
+				files.others = append(files.others, relPath)
 			} else {
-				memos = append(memos, relPath)
+				files.memos = append(files.memos, relPath)
 			}
 		case name == NotebookMetaName:
-			metaFiles = append(metaFiles, p)
+			files.metaFiles = append(files.metaFiles, p)
 		case name == ".DS_Store" || name == "Thumbs.db" || name == "desktop.ini":
-			junkFiles = append(junkFiles, p)
+			files.junkFiles = append(files.junkFiles, p)
 		default:
-			others = append(others, path.Join(relDir, rel))
+			files.others = append(files.others, path.Join(relDir, rel))
 		}
 		return nil
 	})
 	if err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// InspectNotebook reports how many memo files deleting relDir would move to
+// the trash, and which other entries it would remove.
+func (l *Library) InspectNotebook(relDir string) (NotebookContents, error) {
+	relDir, err := l.checkNotebookToDelete(relDir)
+	if err != nil {
+		return NotebookContents{}, err
+	}
+	files, err := l.collectNotebook(relDir)
+	if err != nil {
+		return NotebookContents{}, err
+	}
+	return NotebookContents{Memos: len(files.memos), Others: files.others}, nil
+}
+
+// DeleteNotebook moves every memo HTML file under relDir into the library
+// trash and removes the folder with its subfolders and notebook metadata.
+// When the folder contains entries that are not memos, it refuses to delete
+// unless allowedOthers lists exactly those entries as confirmed by the user;
+// confirmed entries are removed too.
+func (l *Library) DeleteNotebook(relDir string, allowedOthers []string) (int, error) {
+	relDir, err := l.checkNotebookToDelete(relDir)
+	if err != nil {
 		return 0, err
 	}
-	if len(others) > 0 {
-		return 0, fmt.Errorf("vault: メモ以外のファイルが含まれています: %s", others[0])
+	files, err := l.collectNotebook(relDir)
+	if err != nil {
+		return 0, err
+	}
+	confirmed := false
+	if len(files.others) > 0 {
+		if allowedOthers == nil {
+			return 0, fmt.Errorf("vault: メモ以外のファイルが含まれています: %s", files.others[0])
+		}
+		if !samePaths(files.others, allowedOthers) {
+			return 0, errors.New("vault: 確認したあとにノートブックの内容が変わりました。もう一度削除をやり直してください")
+		}
+		confirmed = true
 	}
 	count := 0
-	for _, m := range memos {
+	for _, m := range files.memos {
 		if _, err := l.TrashMemo(m); err != nil {
 			return count, err
 		}
 		count++
 	}
-	for _, p := range metaFiles {
+	for _, p := range files.junkFiles {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return count, err
 		}
 	}
-	for _, p := range junkFiles {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return count, err
+	if confirmed {
+		for _, rel := range files.others {
+			if err := os.RemoveAll(l.Abs(rel)); err != nil {
+				return count, err
+			}
 		}
 	}
-	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
-	for _, d := range dirs {
+	// Remove each folder's metadata just before removing the folder, deepest
+	// first, so the notebook still resolves by ID if a later step fails.
+	metaByDir := make(map[string][]string, len(files.dirs))
+	for _, p := range files.metaFiles {
+		dir := filepath.Dir(p)
+		metaByDir[dir] = append(metaByDir[dir], p)
+	}
+	sort.Slice(files.dirs, func(i, j int) bool { return len(files.dirs[i]) > len(files.dirs[j]) })
+	for _, d := range files.dirs {
+		for _, p := range metaByDir[d] {
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return count, err
+			}
+		}
 		if err := os.Remove(d); err != nil {
 			return count, err
 		}
 	}
 	return count, nil
+}
+
+// samePaths reports whether a and b list the same paths in any order.
+func samePaths(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	as := append([]string(nil), a...)
+	bs := append([]string(nil), b...)
+	sort.Strings(as)
+	sort.Strings(bs)
+	for i := range as {
+		if as[i] != bs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // AttachmentNamePattern matches the "<sha256>.<ext>" names stored under

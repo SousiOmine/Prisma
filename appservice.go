@@ -384,10 +384,17 @@ func (s *AppService) RenameNotebook(libraryID, notebookID, name string) (*core.N
 	return s.core.RenameNotebook(libraryID, notebookID, name)
 }
 
+// GetNotebookDeleteInfo reports how many memos move to the trash and which
+// non-memo entries deleting a notebook would remove.
+func (s *AppService) GetNotebookDeleteInfo(libraryID, notebookID string) (*core.NotebookDeleteInfo, error) {
+	return s.core.GetNotebookDeleteInfo(libraryID, notebookID)
+}
+
 // DeleteNotebook deletes a notebook and its subnotebooks. Memos inside move
-// to the trash.
-func (s *AppService) DeleteNotebook(libraryID, notebookID string) (int, error) {
-	return s.core.DeleteNotebook(libraryID, notebookID)
+// to the trash. Entries that are not Prisma memos are removed only when
+// allowedOthers lists exactly those entries as confirmed by the user.
+func (s *AppService) DeleteNotebook(libraryID, notebookID string, allowedOthers []string) (int, error) {
+	return s.core.DeleteNotebook(libraryID, notebookID, allowedOthers)
 }
 
 // ListTrash returns the memos in the library's trash folder.

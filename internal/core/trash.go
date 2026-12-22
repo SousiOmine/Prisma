@@ -314,10 +314,39 @@ func (c *Core) EmptyTrash(libraryID string) (int, error) {
 	return removed, nil
 }
 
+// NotebookDeleteInfo is what deleting a notebook would do: how many memo
+// files move to the trash, and which other entries would be removed.
+type NotebookDeleteInfo struct {
+	Memos  int      `json:"memos"`
+	Others []string `json:"others"`
+}
+
+// GetNotebookDeleteInfo reports how many memos move to the trash and which
+// non-memo entries deleting a notebook would remove.
+func (c *Core) GetNotebookDeleteInfo(libraryID, notebookID string) (*NotebookDeleteInfo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	op, err := c.ensureOpenLocked(libraryID)
+	if err != nil {
+		return nil, err
+	}
+	targetRel, err := notebookRelFor(op, notebookID)
+	if err != nil {
+		return nil, err
+	}
+	contents, err := op.lib.InspectNotebook(targetRel)
+	if err != nil {
+		return nil, err
+	}
+	return &NotebookDeleteInfo{Memos: contents.Memos, Others: contents.Others}, nil
+}
+
 // DeleteNotebook deletes a notebook and its subnotebooks. Memos inside move
 // to the trash so they can be restored later; the returned count is the
-// number of memos moved there.
-func (c *Core) DeleteNotebook(libraryID, notebookID string) (int, error) {
+// number of memos moved there. Entries that are not Prisma memos cause an
+// error unless allowedOthers lists exactly those entries as confirmed by the
+// user; a snapshot that no longer matches the folder is rejected.
+func (c *Core) DeleteNotebook(libraryID, notebookID string, allowedOthers []string) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	op, err := c.ensureOpenLocked(libraryID)
@@ -328,7 +357,7 @@ func (c *Core) DeleteNotebook(libraryID, notebookID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	count, derr := op.lib.DeleteNotebook(targetRel)
+	count, derr := op.lib.DeleteNotebook(targetRel, allowedOthers)
 	if _, rerr := c.refreshLocked(op); rerr != nil && derr == nil {
 		derr = rerr
 	}

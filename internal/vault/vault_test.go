@@ -259,3 +259,95 @@ func TestTrashMemoNameCollisions(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteNotebookRejectsPathsOutsideLibrary(t *testing.T) {
+	parent := t.TempDir()
+	lib, err := Create(filepath.Join(parent, "lib"), "L")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := lib.CreateNotebook("", "仕事"); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(parent, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(out, "keep.txt")
+	if err := os.WriteFile(file, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "/", ".", "..", "../out", "仕事/../..", "a/../../out", "..\\out", "仕事\\..\\..\\out", "仕事//x"} {
+		if _, err := lib.InspectNotebook(bad); err == nil {
+			t.Fatalf("InspectNotebook(%q) accepted an invalid path", bad)
+		}
+		if _, err := lib.DeleteNotebook(bad, []string{"../out/keep.txt"}); err == nil {
+			t.Fatalf("DeleteNotebook(%q) accepted an invalid path", bad)
+		}
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("file outside the library was removed: %v", err)
+	}
+}
+
+func TestDeleteNotebookSymlinks(t *testing.T) {
+	parent := t.TempDir()
+	lib, err := Create(filepath.Join(parent, "lib"), "L")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "outside")
+	if err := os.MkdirAll(filepath.Join(outside, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "tmp", "lock"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "target.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "sub", "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(lib.Root, "link")); err != nil {
+		t.Skipf("symlink not available: %v", err)
+	}
+	for _, rel := range []string{"link", "link/sub"} {
+		if _, err := lib.InspectNotebook(rel); err == nil {
+			t.Fatalf("InspectNotebook followed a symlinked notebook: %s", rel)
+		}
+		if _, err := lib.DeleteNotebook(rel, nil); err == nil {
+			t.Fatalf("DeleteNotebook followed a symlinked notebook: %s", rel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "sub", "keep.txt")); err != nil {
+		t.Fatalf("target behind a symlinked notebook was affected: %v", err)
+	}
+
+	if _, _, err := lib.CreateNotebook("", "仕事"); err != nil {
+		t.Fatal(err)
+	}
+	linkFile := filepath.Join(lib.Root, "仕事", "target-link.txt")
+	if err := os.Symlink(filepath.Join(outside, "target.txt"), linkFile); err != nil {
+		t.Fatal(err)
+	}
+	info, err := lib.InspectNotebook("仕事")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Others) != 1 || info.Others[0] != "仕事/target-link.txt" {
+		t.Fatalf("info.Others = %v", info.Others)
+	}
+	if _, err := lib.DeleteNotebook("仕事", info.Others); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "target.txt")); err != nil {
+		t.Fatalf("symlink target outside the library was removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "tmp", "lock")); err != nil {
+		t.Fatalf("target of a symlinked notebook was affected: %v", err)
+	}
+}

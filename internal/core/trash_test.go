@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -173,7 +174,7 @@ func TestDeleteNotebookMovesSubtreeToTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	count, err := c.DeleteNotebook(lib.ID, parent.ID)
+	count, err := c.DeleteNotebook(lib.ID, parent.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func TestRestoreRecreatesDeletedNotebook(t *testing.T) {
 	if _, err := c.SaveMemo(lib.ID, m.ID, "戻すメモ", "<p>戻す</p>"); err != nil {
 		t.Fatal(err)
 	}
-	count, err := c.DeleteNotebook(lib.ID, child.ID)
+	count, err := c.DeleteNotebook(lib.ID, child.ID, nil)
 	if err != nil || count != 1 {
 		t.Fatalf("DeleteNotebook = %d, %v", count, err)
 	}
@@ -289,7 +290,7 @@ func TestDeleteNotebookRefusesForeignFiles(t *testing.T) {
 	if err := os.WriteFile(foreign, []byte("keep me"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.DeleteNotebook(lib.ID, nb.ID); err == nil {
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, nil); err == nil {
 		t.Fatal("DeleteNotebook should refuse a notebook with a foreign file")
 	}
 	if _, err := os.Stat(foreign); err != nil {
@@ -342,7 +343,7 @@ func TestDeleteNotebookRefusesNonMemoHTMLAndIgnoredDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(lib.Path, "仕事", "page.html"), []byte("<html><body>not prisma</body></html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.DeleteNotebook(lib.ID, nb.ID); err == nil {
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, nil); err == nil {
 		t.Fatal("DeleteNotebook should refuse a non-Prisma HTML file")
 	}
 	if _, err := os.Stat(filepath.Join(lib.Path, "仕事", "page.html")); err != nil {
@@ -362,11 +363,97 @@ func TestDeleteNotebookRefusesNonMemoHTMLAndIgnoredDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(hidden, "data.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.DeleteNotebook(lib.ID, nb.ID); err == nil {
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, nil); err == nil {
 		t.Fatal("DeleteNotebook should refuse a notebook with an ignored folder")
 	}
 	if _, err := os.Stat(filepath.Join(hidden, "data.txt")); err != nil {
 		t.Fatalf("ignored folder contents were removed: %v", err)
+	}
+}
+
+func TestDeleteNotebookIncludeOthers(t *testing.T) {
+	c := newTestCore(t)
+	lib, _ := c.CreateLibrary("メモ")
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	nb, _ := c.CreateNotebook(lib.ID, "", "Rubbish")
+	m, _ := c.CreateMemo(lib.ID, nb.ID)
+	if _, err := c.SaveMemo(lib.ID, m.ID, "残すメモ", "<p>残す</p>"); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(lib.Path, "Rubbish")
+	write := func(rel string, data string) string {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	lock := write("tmp/lock", "x")
+	write("page.html", "<html><body>not prisma</body></html>")
+	write(".hidden/data.txt", "x")
+
+	info, err := c.GetNotebookDeleteInfo(lib.ID, nb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Memos != 1 {
+		t.Fatalf("info.Memos = %d, want 1", info.Memos)
+	}
+	want := []string{"Rubbish/.hidden", "Rubbish/page.html", "Rubbish/tmp/lock"}
+	got := append([]string(nil), info.Others...)
+	sort.Strings(got)
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("info.Others = %v, want %v", got, want)
+	}
+
+	// No confirmation: refuse and leave everything in place.
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, nil); err == nil {
+		t.Fatal("DeleteNotebook without confirmation should refuse")
+	}
+	// A snapshot that does not match the folder is refused too.
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, []string{"Rubbish/tmp/lock"}); err == nil {
+		t.Fatal("DeleteNotebook with a stale snapshot should refuse")
+	}
+	// A file that appeared after the inspection makes the snapshot stale.
+	extra := write("new.txt", "new")
+	if _, err := c.DeleteNotebook(lib.ID, nb.ID, info.Others); err == nil {
+		t.Fatal("DeleteNotebook should refuse when the contents changed after inspection")
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("refused delete removed files: %v", err)
+	}
+	if trash, _ := c.ListTrash(lib.ID); len(trash) != 0 {
+		t.Fatalf("trash after refused delete = %+v", trash)
+	}
+
+	count, err := c.DeleteNotebook(lib.ID, nb.ID, info.Others)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("notebook folder still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "page.html")); !os.IsNotExist(err) {
+		t.Fatalf("confirmed non-memo HTML was not removed: %v", err)
+	}
+	trash, _ := c.ListTrash(lib.ID)
+	if len(trash) != 1 || trash[0].MemoID != m.ID {
+		t.Fatalf("trash = %+v, want only the memo", trash)
+	}
+	if nbs, _ := c.ListNotebooks(lib.ID); len(nbs) != 0 {
+		t.Fatalf("notebooks = %+v", nbs)
 	}
 }
 

@@ -65,7 +65,8 @@ func TestErrNotFoundContract(t *testing.T) {
 		{"DeleteTrashEntry", func() error { return c.DeleteTrashEntry(lib.ID, "missing.html") }, "ゴミ箱のメモが見つかりません"},
 		{"CreateNotebook missing parent", func() error { _, err := c.CreateNotebook(lib.ID, "missing-notebook", "子"); return err }, "親のノートブックが見つかりません"},
 		{"RenameNotebook", func() error { _, err := c.RenameNotebook(lib.ID, "missing-notebook", "新名"); return err }, "ノートブックが見つかりません"},
-		{"DeleteNotebook", func() error { _, err := c.DeleteNotebook(lib.ID, "missing-notebook"); return err }, "ノートブックが見つかりません"},
+		{"DeleteNotebook", func() error { _, err := c.DeleteNotebook(lib.ID, "missing-notebook", nil); return err }, "ノートブックが見つかりません"},
+		{"GetNotebookDeleteInfo", func() error { _, err := c.GetNotebookDeleteInfo(lib.ID, "missing-notebook"); return err }, "ノートブックが見つかりません"},
 		{"AttachmentPath", func() error { _, err := c.AttachmentPath(missingAttachment); return err }, "添付ファイルが見つかりません"},
 		{"ClipShared missing notebook", func() error { _, err := c.ClipShared(lib.ID, "missing-notebook", "共有テキスト", ""); return err }, "ノートブックが見つかりません"},
 		{"SetWebClipDestination missing library", func() error {

@@ -151,7 +151,7 @@ func TestClipWebDestinationDeletedDuringDownload(t *testing.T) {
 	}()
 	<-started
 
-	if _, err := c.DeleteNotebook(lib.ID, work.ID); err != nil {
+	if _, err := c.DeleteNotebook(lib.ID, work.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -197,7 +197,7 @@ func TestClipSharedNotebookDeletedDuringDownload(t *testing.T) {
 	}()
 	<-started
 
-	if _, err := c.DeleteNotebook(lib.ID, work.ID); err != nil {
+	if _, err := c.DeleteNotebook(lib.ID, work.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	release()

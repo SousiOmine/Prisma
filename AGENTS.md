@@ -24,7 +24,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - 1 メモは 1 つの HTML ファイル。`<uuidv7>.html`。タイトルは `<title>` だけに持ち、ファイル名と分離する。
 - meta は `prisma:id`、`prisma:created`、`prisma:updated`、`prisma:tag`。ウェブクリップには元 URL を `prisma:source` に入れる。ゴミ箱に移したメモは元の相対パスを `prisma:trashed-from` に持つ。本文は `<body>` 内の HTML をそのまま保存する。
 - ライブラリは `.prisma/library.json` のあるフォルダ。サブフォルダがノートブックで `.notebook.json` を持つ。フォルダ名が表示名。1 メモの所属は 0〜1。
-- ゴミ箱は `.prisma/trash/`。ノートブックを削除すると配下のメモはゴミ箱へ移り、メモ以外のファイルが含まれるノートブックは削除しない。ごみ箱から元に戻すと元のフォルダを作り直す。添付は `.prisma/attachments/<sha256>.<ext>` に内容ハッシュで一元管理。メモ間リンクは同一ライブラリ内の UUID 参照とバックリンク。
+- ゴミ箱は `.prisma/trash/`。ノートブックを削除すると配下のメモはゴミ箱へ移る。メモ以外のファイルや隠しフォルダが含まれるときは、削除前に確認ダイアログで対象を挙げ、了承された場合だけそれらも削除する。ごみ箱から元に戻すと元のフォルダを作り直す。添付は `.prisma/attachments/<sha256>.<ext>` に内容ハッシュで一元管理。メモ間リンクは同一ライブラリ内の UUID 参照とバックリンク。
 - 同じ ID のメモが複数あれば上書きせず両方残す。書き込みは一時ファイルを作ってから rename する。
 - 表示中のライブラリのフォルダは fsnotify で再帰的に監視する。外部でファイルやノートブックが変わったら索引を更新し、`prisma:library-changed` イベントで画面へ知らせる。一覧とノートブックは自動で読み直し、開いているメモは未編集のときだけ読み直す。手動の再読み込みボタンは置かない。
 - 置き場所の詳細は `internal/device` と `internal/store` のコードを正とする。
