@@ -1174,7 +1174,7 @@
                     onmousedown={(e) => e.preventDefault()}
                     onclick={() => pickSuggestion(s)}
                   >
-                    {s}
+                    #{s}
                   </button>
                 {/each}
               </div>

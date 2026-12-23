@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ContextMenu } from 'bits-ui';
-  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Tag, Trash2, X } from '@lucide/svelte';
+  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Trash2, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
@@ -314,11 +314,11 @@
         </div>
         {#each tags as t (t.name)}
           <button
-            class="nav-item"
+            class="nav-item tag-nav"
             class:active={viewKind === 'tag' && viewTag === t.name}
             onclick={() => selectView('tag', '', t.name)}
           >
-            <Tag size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span class="tag-hash" aria-hidden="true">#</span>
             <span class="label">{t.name}</span>
             <span class="count">{t.count}</span>
           </button>
@@ -644,6 +644,17 @@
     font-size: 13.5px;
     color: var(--text);
     transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+  }
+
+  /* タグはラベル形のアイコンではなく、# を頭に付けたハッシュタグとして並べる。 */
+  .tag-nav {
+    gap: 0;
+  }
+
+  .tag-hash {
+    flex-shrink: 0;
+    font-size: 14.5px;
+    font-weight: 500;
   }
 
   .nav-item:hover {
