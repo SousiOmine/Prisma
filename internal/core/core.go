@@ -151,6 +151,9 @@ type ListFilter struct {
 	NotebookID string `json:"notebookId"`
 	Unfiled    bool   `json:"unfiled"`
 	IncludeSub bool   `json:"includeSub"`
+	// Tag restricts the list to memos that carry this tag. It combines
+	// with the notebook fields as an AND condition.
+	Tag string `json:"tag"`
 }
 
 // RefreshResult reports what a rescan changed.
@@ -782,9 +785,21 @@ func (c *Core) ListMemos(libraryID string, f ListFilter) ([]MemoSummary, error) 
 	}
 	out := make([]MemoSummary, 0, len(rows))
 	for _, r := range rows {
+		if f.Tag != "" && !hasTag(r.Tags, f.Tag) {
+			continue
+		}
 		out = append(out, summaryFromStore(libraryID, r))
 	}
 	return out, nil
+}
+
+func hasTag(tags []string, tag string) bool {
+	for _, t := range tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveFilterLocked(op *openedLibrary, f ListFilter) (ids []string, unfiled bool, err error) {

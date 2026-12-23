@@ -9,6 +9,7 @@
     MemoSummary,
     NotebookInfo,
     State,
+    TagInfo,
     TrashDetail,
     TrashEntry,
   } from '../bindings/github.com/SousiOmine/Prisma/internal/core/models';
@@ -33,6 +34,7 @@
   import { flattenNotebooks, notebookSubtreeIds } from './lib/notebooks';
   import { latest } from './lib/seq';
   import { createToast } from './lib/toast.svelte';
+  import { sameTags } from './lib/tags';
   import { summaryOf, type FlatNotebook, type ViewKind } from './lib/types';
   import { createUpdates } from './lib/update.svelte';
 
@@ -43,6 +45,8 @@
   let activeLibraryId = $state('');
   let viewKind = $state<ViewKind>('all');
   let viewNotebookId = $state('');
+  let viewTag = $state('');
+  let tags = $state<TagInfo[]>([]);
   let notebooks = $state<NotebookInfo[]>([]);
   let memos = $state<MemoSummary[]>([]);
   let listLoading = $state(false);
@@ -106,6 +110,7 @@
   const trashOpenSeq = latest();
   const appearanceSeq = latest();
   const notebookDeleteSeq = latest();
+  const tagListSeq = latest();
 
   const toast = createToast();
   const showToast = toast.show;
@@ -125,6 +130,7 @@
     if (searchQuery.trim()) return '検索結果';
     if (viewKind === 'notebook') return notebooks.find((n) => n.id === viewNotebookId)?.name ?? 'ノートブック';
     if (viewKind === 'unfiled') return '未分類';
+    if (viewKind === 'tag') return '#' + viewTag;
     return 'すべてのメモ';
   });
   const desktopPlatform = $derived(platform !== '' && platform !== 'android');
@@ -306,6 +312,8 @@
   function resetViewState(opts: { kind?: ViewKind; notebookId?: string; clearMemos?: boolean; clearTrash?: boolean } = {}) {
     viewKind = opts.kind ?? 'all';
     viewNotebookId = opts.notebookId ?? '';
+    viewTag = '';
+    tags = [];
     searchQuery = '';
     selectedMemoId = '';
     currentMemo = null;
@@ -322,6 +330,7 @@
     trashListSeq.invalidate();
     trashOpenSeq.invalidate();
     notebookDeleteSeq.invalidate();
+    tagListSeq.invalidate();
     renameTarget = null;
     renameBusy = false;
     draggingMemo = null;
@@ -345,7 +354,7 @@
       showToast(errorMessage(err));
     }
     if (lib !== activeLibraryId) return;
-    await Promise.all([loadNotebooks(), loadCurrentView()]);
+    await Promise.all([loadNotebooks(), loadCurrentView(), loadTags()]);
     await reloadCurrentMemoIfChanged();
   }
 
@@ -354,7 +363,7 @@
   async function reloadFromExternalChange() {
     const lib = activeLibraryId;
     if (!lib) return;
-    await Promise.all([loadNotebooks(), loadCurrentView()]);
+    await Promise.all([loadNotebooks(), loadCurrentView(), loadTags()]);
     if (lib !== activeLibraryId) return;
     if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
       viewKind = 'all';
@@ -384,7 +393,13 @@
     if (!d || !memoSeq.isCurrent(seq) || selectedMemoId !== id || lib !== activeLibraryId) return;
     const cur = currentMemo;
     if (!cur || cur.id !== d.id) return;
-    if (cur.updatedAt === d.updatedAt && cur.title === d.title && cur.bodyHtml === d.bodyHtml) return;
+    if (
+      cur.updatedAt === d.updatedAt &&
+      cur.title === d.title &&
+      cur.bodyHtml === d.bodyHtml &&
+      sameTags(cur.tags, d.tags)
+    )
+      return;
     if (editorRef?.applyExternal?.(d)) {
       currentMemo = d;
     } else if (editorRef?.isDirty?.()) {
@@ -408,6 +423,31 @@
     }
   }
 
+  // サイドバーのタグ一覧。表示中のタグが無くなったら「すべてのメモ」に戻す。
+  async function loadTags() {
+    const lib = activeLibraryId;
+    if (!lib) {
+      tags = [];
+      return;
+    }
+    const seq = tagListSeq.begin();
+    let res: TagInfo[];
+    try {
+      res = (await AppService.ListTags(lib)) ?? [];
+    } catch (err) {
+      if (tagListSeq.isCurrent(seq) && lib === activeLibraryId) showToast(errorMessage(err));
+      return;
+    }
+    if (!tagListSeq.isCurrent(seq) || lib !== activeLibraryId) return;
+    tags = res;
+    if (viewKind === 'tag' && !res.some((t) => t.name === viewTag)) {
+      viewKind = 'all';
+      viewTag = '';
+      searchQuery = '';
+      await loadMemos();
+    }
+  }
+
   async function loadMemos() {
     const lib = activeLibraryId;
     if (!lib) {
@@ -424,10 +464,12 @@
       } else {
         const filter =
           viewKind === 'notebook'
-            ? { notebookId: viewNotebookId, unfiled: false, includeSub: true }
+            ? { notebookId: viewNotebookId, unfiled: false, includeSub: true, tag: '' }
             : viewKind === 'unfiled'
-              ? { notebookId: '', unfiled: true, includeSub: false }
-              : { notebookId: '', unfiled: false, includeSub: false };
+              ? { notebookId: '', unfiled: true, includeSub: false, tag: '' }
+              : viewKind === 'tag'
+                ? { notebookId: '', unfiled: false, includeSub: false, tag: viewTag }
+                : { notebookId: '', unfiled: false, includeSub: false, tag: '' };
         res = (await AppService.ListMemos(lib, filter)) ?? [];
       }
       if (listSeq.isCurrent(seq)) memos = res;
@@ -511,11 +553,13 @@
       if (selectedTrashName === name) closeMobileTrash();
       showToast(d?.title ? `「${d.title}」を元に戻しました` : 'メモを元に戻しました');
       void loadNotebooks();
+      void loadTags();
       await loadTrash();
     } catch (err) {
       if (lib === activeLibraryId) {
         showToast(errorMessage(err));
         void loadNotebooks();
+        void loadTags();
         await loadTrash();
       }
     } finally {
@@ -569,7 +613,7 @@
     }, 150);
   }
 
-  async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '') {
+  async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '', tag = '') {
     await editorRef?.flush?.();
     notebookDeleteSeq.invalidate();
     mobileNavOpen = false;
@@ -578,6 +622,7 @@
       localStorage.setItem('prisma.lastLibrary', libraryId);
       toast.clear();
       resetViewState({ kind, notebookId, clearTrash: true });
+      viewTag = kind === 'tag' ? tag : '';
       await refreshLibrary();
       return;
     }
@@ -593,6 +638,7 @@
     }
     viewKind = kind;
     viewNotebookId = notebookId;
+    viewTag = kind === 'tag' ? tag : '';
     searchQuery = '';
     if (nextTrash) {
       await loadTrash();
@@ -637,8 +683,12 @@
       if (viewKind === 'trash') {
         viewKind = 'all';
         viewNotebookId = '';
+        viewTag = '';
         searchQuery = '';
         closeMobileTrash();
+      } else if (viewKind === 'tag') {
+        viewKind = 'all';
+        viewTag = '';
       }
       if (searchQuery.trim()) searchQuery = '';
       await loadMemos();
@@ -668,13 +718,25 @@
     await editorRef?.flush?.();
     const notebookId = viewKind === 'notebook' ? viewNotebookId : '';
     try {
-      const d = await AppService.CreateMemo(lib, notebookId);
+      let d = await AppService.CreateMemo(lib, notebookId);
       if (!d) return;
+      if (viewKind === 'tag' && viewTag) {
+        try {
+          const tagged = await AppService.SetMemoTags(lib, d.id, [viewTag]);
+          if (tagged) d = tagged;
+          void loadTags();
+        } catch (err) {
+          showToast(errorMessage(err));
+        }
+      }
       if (searchQuery.trim()) {
         searchQuery = '';
         await loadMemos();
       }
-      memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
+      // タグビューでタグ付けに失敗したメモは、この一覧には出さない。
+      if (viewKind !== 'tag' || (d.tags ?? []).includes(viewTag)) {
+        memos = [summaryOf(d), ...memos.filter((m) => m.id !== d.id)];
+      }
       selectedMemoId = d.id;
       currentMemo = d;
       memoSeq.invalidate();
@@ -700,6 +762,7 @@
       memoLoading = false;
       showToast('メモのコピーを作成しました');
       void loadNotebooks();
+      void loadTags();
     } catch (err) {
       showToast(errorMessage(err));
     }
@@ -825,6 +888,21 @@
     if (currentMemo && currentMemo.id === d.id) currentMemo = d;
   }
 
+  // エディタでタグを変えたとき。件数とサイドバーのタグ一覧を揃える。
+  function handleTagsChanged(d: MemoDetail) {
+    const nextTags = d.tags ?? [];
+    memos = memos.map((m) =>
+      m.id === d.id ? { ...m, tags: nextTags, updatedAt: d.updatedAt } : m,
+    );
+    if (currentMemo && currentMemo.id === d.id) {
+      currentMemo = { ...currentMemo, tags: nextTags, updatedAt: d.updatedAt };
+    }
+    void loadTags();
+    // タグビューでは、タグを外したメモが消え、付け直したメモが戻るよう
+    // 一覧を取り直す。検索中は検索結果をそのままにする。
+    if (viewKind === 'tag' && !searchQuery.trim()) void loadMemos();
+  }
+
   async function handleTrash(id: string) {
     memoSeq.invalidate();
     const lib = activeLibraryId;
@@ -847,6 +925,7 @@
         showToast('メモをゴミ箱に移動しました');
       }
       void loadNotebooks();
+      void loadTags();
     } catch (err) {
       showToast(errorMessage(err));
     }
@@ -862,12 +941,13 @@
       }
       if (selectedTrashName === name) closeMobileTrash();
       showToast(msg);
-      await Promise.all([loadNotebooks(), loadCurrentView()]);
+      await Promise.all([loadNotebooks(), loadCurrentView(), loadTags()]);
     } catch (err) {
       if (lib === activeLibraryId) {
         showToast(errorMessage(err));
         void loadNotebooks();
         await loadCurrentView();
+        void loadTags();
       }
     }
   }
@@ -948,6 +1028,7 @@
     } finally {
       if (lib === activeLibraryId) {
         await loadNotebooks();
+        void loadTags();
         if (viewKind === 'notebook' && !notebooks.some((n) => n.id === viewNotebookId)) {
           viewKind = 'all';
           viewNotebookId = '';
@@ -1185,6 +1266,8 @@
       notebooks={flatNotebooks}
       {viewKind}
       {viewNotebookId}
+      {viewTag}
+      {tags}
       onSelect={handleSelectView}
       onOpenAddLibrary={() => (showLibraryDialog = true)}
       onRemoveLibrary={askRemoveLibrary}
@@ -1264,7 +1347,9 @@
         {narrow}
         {imageQuality}
         {focusTitleToken}
+        tagOptions={tags.map((t) => t.name)}
         onSaved={handleSaved}
+        onTagsChanged={handleTagsChanged}
         onError={showToast}
         onBack={closeMobileEditor}
       />

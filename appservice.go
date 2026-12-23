@@ -474,6 +474,11 @@ func (s *AppService) SaveMemo(libraryID, memoID, title, bodyHTML string) (*core.
 	return s.core.SaveMemo(libraryID, memoID, title, bodyHTML)
 }
 
+// SetMemoTags replaces the tags of a memo and returns the updated memo.
+func (s *AppService) SetMemoTags(libraryID, memoID string, tags []string) (*core.MemoDetail, error) {
+	return s.core.SetMemoTags(libraryID, memoID, tags)
+}
+
 // ClipShared creates a memo from text shared into Prisma. When the text
 // contains a URL, the page's title, text and images are fetched and saved.
 func (s *AppService) ClipShared(libraryID, notebookID, text, subject string) (*core.MemoDetail, error) {

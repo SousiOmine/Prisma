@@ -94,6 +94,7 @@
       title={m.title}
       date={formatListDate(m.updatedAt)}
       snippet={m.snippet}
+      tags={m.tags ?? []}
       placeholder="本文はまだありません"
       menuItems={menuItems(m.id)}
       onSelect={() => onSelect(m.id)}

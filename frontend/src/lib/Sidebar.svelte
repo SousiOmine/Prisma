@@ -1,9 +1,10 @@
 <script lang="ts">
   import { ContextMenu } from 'bits-ui';
-  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Trash2, X } from '@lucide/svelte';
+  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Tag, Trash2, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
+    TagInfo,
   } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import type { Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
@@ -23,7 +24,9 @@
     notebooks: FlatNotebook[];
     viewKind: ViewKind;
     viewNotebookId: string;
-    onSelect: (libraryId: string, kind: ViewKind, notebookId?: string) => void;
+    viewTag: string;
+    tags: TagInfo[];
+    onSelect: (libraryId: string, kind: ViewKind, notebookId?: string, tag?: string) => void;
     onOpenAddLibrary: () => void;
     onRemoveLibrary: (lib: LibraryInfo) => void;
     onCreateNotebook: (libraryId: string, parentId: string, name: string) => Promise<boolean>;
@@ -46,6 +49,8 @@
     notebooks,
     viewKind,
     viewNotebookId,
+    viewTag,
+    tags,
     onSelect,
     onOpenAddLibrary,
     onRemoveLibrary,
@@ -149,9 +154,9 @@
     if (id !== activeLibraryId) onSelect(id, 'all');
   }
 
-  function selectView(kind: ViewKind, notebookId = '') {
+  function selectView(kind: ViewKind, notebookId = '', tag = '') {
     libPickerOpen = false;
-    onSelect(activeLibraryId, kind, notebookId);
+    onSelect(activeLibraryId, kind, notebookId, tag);
   }
 
   function startCreate(parentId: string) {
@@ -303,6 +308,22 @@
         <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
         <span class="label">未分類</span>
       </button>
+      {#if tags.length > 0}
+        <div class="nb-head tag-head">
+          <span class="nb-head-title">タグ</span>
+        </div>
+        {#each tags as t (t.name)}
+          <button
+            class="nav-item"
+            class:active={viewKind === 'tag' && viewTag === t.name}
+            onclick={() => selectView('tag', '', t.name)}
+          >
+            <Tag size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span class="label">{t.name}</span>
+            <span class="count">{t.count}</span>
+          </button>
+        {/each}
+      {/if}
       <button
         class="nav-item trash-nav"
         class:active={viewKind === 'trash'}

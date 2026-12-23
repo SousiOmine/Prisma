@@ -22,6 +22,7 @@
     TextQuote,
     Underline,
     Undo2,
+    X,
   } from '@lucide/svelte';
   import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
   import type { MemoDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
@@ -30,6 +31,7 @@
   import { createEditorExtensions } from './editorExtensions';
   import { MAX_SOURCE_IMAGE_BYTES, compressImage } from './imageCompress';
   import { isMemoDragType } from './memoDrag';
+  import { MAX_MEMO_TAGS, cleanTags, splitTagInput, tagNameError, tagSuggestions } from './tags';
   import {
     IMAGE_ACCEPT,
     MAX_IMAGE_BYTES,
@@ -49,7 +51,10 @@
     /** 「圧縮する」なら添付時に画像を縮小して WebP へ変換する。 */
     imageQuality?: 'compress' | 'original';
     focusTitleToken?: number;
+    /** ライブラリにあるタグ名。入力中の候補に使う。 */
+    tagOptions?: string[];
     onSaved: (d: MemoDetail) => void;
+    onTagsChanged?: (d: MemoDetail) => void;
     onError: (msg: string) => void;
     onBack?: () => void;
   }
@@ -60,7 +65,9 @@
     narrow = false,
     imageQuality = 'compress',
     focusTitleToken = 0,
+    tagOptions = [],
     onSaved,
+    onTagsChanged,
     onError,
     onBack,
   }: Props = $props();
@@ -70,6 +77,16 @@
 
   let title = $state('');
   let updatedAt = $state('');
+  let tags = $state<string[]>([]);
+  // 最後にサーバーが返したタグ。保存に失敗したときの戻り先。
+  let serverTags: string[] = [];
+  let tagEditing = $state(false);
+  let tagInput = $state('');
+  let tagInputEl = $state<HTMLInputElement | undefined>(undefined);
+  let tagSuggestEl = $state<HTMLDivElement | undefined>(undefined);
+  let tagActive = $state(-1);
+  let tagJobs: Array<{ id: string; lib: string; tags: string[] }> = [];
+  let tagRunPromise: Promise<void> | null = null;
   let titleEl = $state<HTMLInputElement | undefined>(undefined);
   let editorEl: HTMLDivElement;
   let imageInput = $state<HTMLInputElement | undefined>(undefined);
@@ -168,6 +185,7 @@
     currentId = memo.id;
     title = memo.title ?? '';
     updatedAt = memo.updatedAt;
+    syncTags(memo.tags);
     refreshToolbar();
 
     return () => {
@@ -206,6 +224,7 @@
       currentId = m.id;
       title = m.title ?? '';
       updatedAt = m.updatedAt;
+      syncTags(m.tags);
       saveState = 'idle';
       dirty = false;
       applying = true;
@@ -221,6 +240,155 @@
       titleEl.focus();
     }
   });
+
+  const suggestions = $derived(tagEditing ? tagSuggestions(tagOptions, tags, tagInput) : []);
+
+  $effect(() => {
+    if (tagEditing && tagInputEl) {
+      tagInputEl.focus();
+    }
+  });
+
+  // 矢印キーで選んだ候補が隠れていたら見える位置まで送る。
+  $effect(() => {
+    if (tagActive < 0 || !tagSuggestEl) return;
+    const el = tagSuggestEl.querySelector(`#tag-opt-${tagActive}`);
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+
+  function syncTags(list: string[] | null | undefined) {
+    const copy = [...(list ?? [])];
+    tags = copy;
+    serverTags = copy;
+    tagEditing = false;
+    tagInput = '';
+    tagActive = -1;
+  }
+
+  function startTagEditing() {
+    tagInput = '';
+    tagActive = -1;
+    tagEditing = true;
+  }
+
+  function closeTagEditing() {
+    tagEditing = false;
+    tagInput = '';
+    tagActive = -1;
+  }
+
+  // 手元の表示を先に更新し、保存は順番に送る。続けて複数の操作をしても
+  // 前の変更が後の変更に上書きされない。
+  function queueTags(next: string[]) {
+    const id = currentId;
+    const lib = libraryId;
+    tags = cleanTags(next);
+    tagJobs.push({ id, lib, tags: tags.slice() });
+    void runTagJobs();
+  }
+
+  function runTagJobs(): Promise<void> {
+    if (tagRunPromise) return tagRunPromise;
+    const run = (async () => {
+      try {
+        while (tagJobs.length > 0) {
+          const job = tagJobs.shift()!;
+          try {
+            const d = await AppService.SetMemoTags(job.lib, job.id, job.tags);
+            if (!d) continue;
+            if (currentId === job.id) {
+              serverTags = [...(d.tags ?? [])];
+              updatedAt = d.updatedAt;
+              if (tagJobs.length === 0) tags = [...serverTags];
+            }
+            onTagsChanged?.(d);
+          } catch (err) {
+            onError(errorMessage(err));
+            if (currentId === job.id && tagJobs.length === 0) tags = [...serverTags];
+          }
+        }
+      } finally {
+        tagRunPromise = null;
+      }
+    })();
+    tagRunPromise = run;
+    return run;
+  }
+
+  function addTags(names: string[]) {
+    const valid: string[] = [];
+    for (const name of cleanTags(names)) {
+      const problem = tagNameError(name);
+      if (problem) {
+        onError(problem);
+        continue;
+      }
+      valid.push(name);
+    }
+    if (valid.length === 0) return;
+    const merged = cleanTags([...tags, ...valid]);
+    if (merged.length === tags.length) return;
+    if (merged.length > MAX_MEMO_TAGS) {
+      onError('タグが多すぎます（50個まで）');
+      return;
+    }
+    queueTags(merged);
+  }
+
+  function removeTag(name: string) {
+    if (!tags.includes(name)) return;
+    queueTags(tags.filter((t) => t !== name));
+  }
+
+  function commitTagInput(keepOpen: boolean) {
+    const names = cleanTags(splitTagInput(tagInput));
+    if (names.length > 0) addTags(names);
+    tagInput = '';
+    tagActive = -1;
+    if (!keepOpen) tagEditing = false;
+  }
+
+  function pickSuggestion(name: string) {
+    addTags([name]);
+    tagInput = '';
+    tagActive = -1;
+    tagInputEl?.focus();
+  }
+
+  function onTagKeydown(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
+    const list = suggestions;
+    const idx = tagActive >= 0 && tagActive < list.length ? tagActive : -1;
+    if (e.key === 'ArrowDown') {
+      if (list.length === 0) return;
+      e.preventDefault();
+      tagActive = idx < 0 ? 0 : (idx + 1) % list.length;
+    } else if (e.key === 'ArrowUp') {
+      if (list.length === 0) return;
+      e.preventDefault();
+      tagActive = idx < 0 ? list.length - 1 : (idx - 1 + list.length) % list.length;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (idx >= 0) pickSuggestion(list[idx]);
+      else if (tagInput.trim() !== '') commitTagInput(true);
+      else closeTagEditing();
+    } else if (e.key === ',' || e.key === '、') {
+      e.preventDefault();
+      if (tagInput.trim() !== '') commitTagInput(true);
+    } else if (e.key === 'Backspace' && tagInput === '' && tags.length > 0) {
+      e.preventDefault();
+      removeTag(tags[tags.length - 1]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTagEditing();
+    }
+  }
+
+  function onTagBlur() {
+    if (!tagEditing) return;
+    commitTagInput(false);
+  }
 
   function markDirty() {
     dirty = true;
@@ -894,8 +1062,10 @@
   }
 
   /** Flush pending edits to disk right now (called before switching memos/views). */
-  export function flush(): Promise<void> {
-    return flushSave();
+  export async function flush(): Promise<void> {
+    await flushSave();
+    // タグの保存も終わるまで待つ。ゴミ箱移動や終了の前に書き込みを残さない。
+    while (tagRunPromise) await tagRunPromise;
   }
 
   /** True while local edits are waiting to be saved. */
@@ -911,6 +1081,7 @@
     if (dirty || editorComposing || titleComposing || imageBusy > 0 || !editor || next.id !== currentId) return false;
     title = next.title ?? '';
     updatedAt = next.updatedAt;
+    syncTags(next.tags);
     saveState = 'idle';
     applying = true;
     editor.commands.setContent(next.bodyHtml || '', { emitUpdate: false });
@@ -953,6 +1124,66 @@
         onblur={onTitleFocusOut}
         onkeydown={onTitleKey}
       />
+
+      <div class="tag-row">
+        {#each tags as tag (tag)}
+          <span class="tag-chip">
+            <span class="tag-name">#{tag}</span>
+            <button
+              class="tag-remove"
+              type="button"
+              aria-label={`${tag}を外す`}
+              title="タグを外す"
+              onclick={() => removeTag(tag)}
+            >
+              <X size={12} strokeWidth={2.4} />
+            </button>
+          </span>
+        {/each}
+        {#if tagEditing}
+          <span class="tag-edit">
+            <input
+              bind:this={tagInputEl}
+              class="tag-input"
+              type="text"
+              role="combobox"
+              aria-label="タグを入力"
+              aria-autocomplete="list"
+              aria-expanded={suggestions.length > 0}
+              aria-controls="tag-suggest-list"
+              aria-activedescendant={tagActive >= 0 && tagActive < suggestions.length ? `tag-opt-${tagActive}` : undefined}
+              placeholder="タグ名を入力"
+              value={tagInput}
+              oninput={(e) => {
+                tagInput = e.currentTarget.value;
+                tagActive = -1;
+              }}
+              onkeydown={onTagKeydown}
+              onblur={onTagBlur}
+            />
+            {#if suggestions.length > 0}
+              <div class="tag-suggest" id="tag-suggest-list" role="listbox" aria-label="タグの候補" bind:this={tagSuggestEl}>
+                {#each suggestions as s, i (s)}
+                  <button
+                    id={`tag-opt-${i}`}
+                    class="tag-suggest-item"
+                    class:active={i === tagActive}
+                    type="button"
+                    role="option"
+                    aria-selected={i === tagActive}
+                    onmousedown={(e) => e.preventDefault()}
+                    onclick={() => pickSuggestion(s)}
+                  >
+                    {s}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </span>
+        {:else}
+          <button class="tag-add" type="button" onclick={startTagEditing}>タグを追加</button>
+        {/if}
+      </div>
 
       <div class="editor-content" bind:this={editorEl}></div>
     </div>
@@ -1020,6 +1251,119 @@
 
   .meta-save.error {
     color: var(--accent-ink);
+  }
+
+  /* タグ行はタイトルの下に薄い文字だけで置き、追加の合図も文字にする。 */
+  .tag-row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    min-height: 22px;
+    margin: -2px 0 12px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    min-width: 0;
+    color: var(--text-secondary);
+  }
+
+  .tag-name {
+    overflow-wrap: anywhere;
+  }
+
+  .tag-remove {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: var(--text-tertiary);
+    opacity: 0.55;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+
+  .tag-remove:hover,
+  .tag-remove:focus-visible {
+    background: var(--bg-hover);
+    color: var(--text);
+    opacity: 1;
+  }
+
+  .tag-add {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: var(--text-tertiary);
+    transition: color 0.12s ease;
+  }
+
+  .tag-add:hover,
+  .tag-add:focus-visible {
+    color: var(--text-secondary);
+  }
+
+  .tag-edit {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  .tag-input {
+    width: 150px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-bottom: 1px solid var(--border-strong);
+    outline: none;
+    background: transparent;
+    font: inherit;
+    color: var(--text);
+  }
+
+  .tag-input::placeholder {
+    color: var(--text-tertiary);
+    opacity: 0.8;
+  }
+
+  .tag-suggest {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 30;
+    min-width: 170px;
+    max-width: 100%;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    box-shadow: var(--shadow-md);
+    animation: menu-in 0.15s var(--ease-out);
+  }
+
+  .tag-suggest-item {
+    display: block;
+    width: 100%;
+    padding: 6px 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--text);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .tag-suggest-item:hover,
+  .tag-suggest-item.active {
+    background: var(--bg-hover);
   }
 
   /* display: none にするとファイル選択を開けない環境があるため、見えない位置に置く。 */
@@ -1127,6 +1471,22 @@
     height: 1px;
     margin: 4px 7px;
     background: var(--border);
+  }
+
+  @media (pointer: coarse) {
+    .tag-remove {
+      width: 26px;
+      height: 26px;
+      opacity: 0.8;
+    }
+
+    .tag-add {
+      padding: 7px 0;
+    }
+
+    .tag-input {
+      height: 28px;
+    }
   }
 
   @media (max-width: 840px) {

@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"errors"
 	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,7 +95,9 @@ func Decode(data []byte) (*Document, error) {
 				case MetaUpdated:
 					doc.UpdatedAt = parseTime(content)
 				case MetaTag:
-					if content != "" {
+					// 同じタグが並んでいても1つとして読む。ファイルを直接編集した
+					// ときに、一覧や件数が二重にならないようにするため。
+					if content != "" && !slices.Contains(doc.Tags, content) {
 						doc.Tags = append(doc.Tags, content)
 					}
 				case MetaTrashedFrom:

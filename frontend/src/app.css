@@ -936,6 +936,29 @@ a {
   overflow-wrap: anywhere;
 }
 
+.list-row-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.list-row-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-row-tag-more {
+  flex-shrink: 0;
+}
+
 .list-row-origin {
   display: flex;
   align-items: center;

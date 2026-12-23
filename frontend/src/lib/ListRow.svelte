@@ -9,6 +9,8 @@
     title: string;
     date: string;
     snippet: string;
+    /** 一覧に出すタグ。先頭の2つだけを出し、残りは件数にする。 */
+    tags?: string[];
     placeholder: string;
     menuItems: MenuEntry[];
     onSelect: () => void;
@@ -25,6 +27,7 @@
     title,
     date,
     snippet,
+    tags = [],
     placeholder,
     menuItems,
     onSelect,
@@ -88,6 +91,16 @@
         <span class="list-row-date">{date}</span>
       </span>
       <span class="list-row-snippet">{snippet || placeholder}</span>
+      {#if tags.length > 0}
+        <span class="list-row-tags">
+          {#each tags.slice(0, 2) as tag (tag)}
+            <span class="list-row-tag">#{tag}</span>
+          {/each}
+          {#if tags.length > 2}
+            <span class="list-row-tag-more">+{tags.length - 2}</span>
+          {/if}
+        </span>
+      {/if}
       {@render children?.()}
     </button>
   </ContextMenu.Trigger>
