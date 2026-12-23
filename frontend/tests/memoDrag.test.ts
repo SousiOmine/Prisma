@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { MEMO_DRAG_MIME, canDropMemoOn, isMemoDragType } from '../src/lib/memoDrag';
+import {
+  MEMO_DRAG_MIME,
+  TRASH_DROP_TARGET,
+  canDropMemoOn,
+  canDropMemoOnZone,
+  isMemoDragType,
+} from '../src/lib/memoDrag';
 
 describe('canDropMemoOn', () => {
   const dragging = { id: 'memo-1', notebookId: 'nb-a' };
@@ -22,6 +28,26 @@ describe('canDropMemoOn', () => {
   test('ドラッグ中のメモが無ければ落とせない', () => {
     expect(canDropMemoOn(null, 'nb-a')).toBe(false);
     expect(canDropMemoOn(null, '')).toBe(false);
+  });
+});
+
+describe('canDropMemoOnZone', () => {
+  const dragging = { id: 'memo-1', notebookId: 'nb-a' };
+
+  test('ごみ箱へは今ある場所に関係なく落とせる', () => {
+    expect(canDropMemoOnZone(dragging, TRASH_DROP_TARGET)).toBe(true);
+    expect(canDropMemoOnZone({ id: 'memo-2', notebookId: '' }, TRASH_DROP_TARGET)).toBe(true);
+  });
+
+  test('ノートブックは同じ場所以外、未分類は空文字で判定する', () => {
+    expect(canDropMemoOnZone(dragging, 'nb-b')).toBe(true);
+    expect(canDropMemoOnZone(dragging, 'nb-a')).toBe(false);
+    expect(canDropMemoOnZone(dragging, '')).toBe(true);
+  });
+
+  test('ドラッグ中のメモが無ければごみ箱にも落とせない', () => {
+    expect(canDropMemoOnZone(null, TRASH_DROP_TARGET)).toBe(false);
+    expect(canDropMemoOnZone(null, 'nb-b')).toBe(false);
   });
 });
 

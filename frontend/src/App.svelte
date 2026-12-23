@@ -772,6 +772,14 @@
     }
   }
 
+  // サイドバーのごみ箱へメモをドロップしたとき。
+  function dropMemoOnTrash(memoId: string) {
+    draggingMemo = null;
+    const m = memos.find((x) => x.id === memoId) ?? (currentMemo?.id === memoId ? currentMemo : null);
+    if (!m) return;
+    void handleTrash(memoId);
+  }
+
   async function changeAppearance(next: Appearance) {
     const seq = appearanceSeq.begin();
     const prev = appearance;
@@ -1186,6 +1194,7 @@
       onOpenSettings={() => (settingsOpen = true)}
       draggingMemo={draggingMemo}
       onDropMemo={dropMemoOnNotebook}
+      onDropTrash={dropMemoOnTrash}
       {narrow}
       onCloseNav={() => (mobileNavOpen = false)}
     >

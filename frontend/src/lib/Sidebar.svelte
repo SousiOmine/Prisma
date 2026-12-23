@@ -8,7 +8,14 @@
   import type { Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
   import ContextMenuContent from './ContextMenuContent.svelte';
-  import { MEMO_DRAG_MIME, UNFILED_DROP_TARGET, canDropMemoOn, isMemoDragType, type DraggingMemo } from './memoDrag';
+  import {
+    MEMO_DRAG_MIME,
+    TRASH_DROP_TARGET,
+    UNFILED_DROP_TARGET,
+    canDropMemoOnZone,
+    isMemoDragType,
+    type DraggingMemo,
+  } from './memoDrag';
 
   interface Props {
     appState: State;
@@ -26,6 +33,8 @@
     /** ドラッグ中のメモ。ノートブックへのドロップ先の判定に使う。 */
     draggingMemo?: DraggingMemo | null;
     onDropMemo?: (memoId: string, targetNotebookId: string) => void;
+    /** ごみ箱へドロップしたとき。 */
+    onDropTrash?: (memoId: string) => void;
     narrow?: boolean;
     onCloseNav?: () => void;
     footer?: Snippet;
@@ -46,6 +55,7 @@
     onOpenSettings,
     draggingMemo = null,
     onDropMemo,
+    onDropTrash,
     narrow = false,
     onCloseNav,
     footer,
@@ -77,10 +87,12 @@
     return () => window.removeEventListener('dragover', onOver, true);
   });
 
-  function dropNotebookOf(event: Event): string | null {
+  // ポインタの下にあるドロップ先。ノートブック ID、未分類は空文字、ごみ箱は TRASH_DROP_TARGET。無ければ null。
+  function dropZoneOf(event: Event): string | null {
     const raw = event.target;
     const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
     if (!target) return null;
+    if (target.closest('[data-drop-trash]')) return TRASH_DROP_TARGET;
     const row = target.closest('[data-drop-notebook]');
     return row instanceof HTMLElement ? (row.dataset.dropNotebook ?? '') : null;
   }
@@ -91,25 +103,26 @@
     // サイドバーの中では常に受け入れ、有効な行の上だけ強調する。
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
-    const targetId = dropNotebookOf(e);
-    if (targetId === null || !canDropMemoOn(draggingMemo, targetId)) {
+    const zone = dropZoneOf(e);
+    if (zone === null || !canDropMemoOnZone(draggingMemo, zone)) {
       dropTarget = null;
       return;
     }
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-    dropTarget = targetId === '' ? UNFILED_DROP_TARGET : targetId;
+    dropTarget = zone === '' ? UNFILED_DROP_TARGET : zone;
   }
 
   function dropOnSidebar(e: DragEvent) {
     dropTarget = null;
-    const targetId = dropNotebookOf(e);
-    if (targetId === null) return;
+    const zone = dropZoneOf(e);
+    if (zone === null) return;
     if (!isMemoDragType(e.dataTransfer?.types)) return;
     e.preventDefault();
     const fromData = e.dataTransfer?.getData(MEMO_DRAG_MIME) ?? '';
     const memoId = fromData || draggingMemo?.id || '';
     if (!memoId) return;
-    onDropMemo?.(memoId, targetId);
+    if (zone === TRASH_DROP_TARGET) onDropTrash?.(memoId);
+    else onDropMemo?.(memoId, zone);
   }
 
   $effect(() => {
@@ -290,7 +303,13 @@
         <Inbox size={16} strokeWidth={1.9} aria-hidden="true" />
         <span class="label">未分類</span>
       </button>
-      <button class="nav-item trash-nav" class:active={viewKind === 'trash'} onclick={() => selectView('trash')}>
+      <button
+        class="nav-item trash-nav"
+        class:active={viewKind === 'trash'}
+        class:drop-target={dropTarget === TRASH_DROP_TARGET}
+        onclick={() => selectView('trash')}
+        data-drop-trash
+      >
         <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
         <span class="label">ごみ箱</span>
       </button>
