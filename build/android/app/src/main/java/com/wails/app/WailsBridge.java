@@ -1192,6 +1192,11 @@ public class WailsBridge {
      * {visible,height} (height in px) via an inset listener on the content view.
      */
     public void setKeyboardWatch(final int enabled) {
+        // Before Android 15 the window is not drawn edge to edge and
+        // adjustResize shrinks it for the keyboard, so the IME height is not
+        // needed. Installing the listener there would replace the decor
+        // view's own insets handling.
+        if (Build.VERSION.SDK_INT < 35) return;
         mainHandler.post(() -> {
             final View content = activity.getWindow().getDecorView();
             if (enabled != 0) {

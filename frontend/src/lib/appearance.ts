@@ -2,6 +2,8 @@
 // applyAppearance() writes the resolved values to CSS custom properties on
 // <html>; the stylesheet only carries the default (light) values.
 
+import { bottomInset, parseSafeArea, type SafeInsets } from './safeArea';
+
 export const DEFAULT_ACCENT = '#d64050';
 
 export interface AppearanceValue {
@@ -125,23 +127,32 @@ export function watchSystemTheme(handler: () => void): () => void {
   return () => darkQuery.removeEventListener('change', handler);
 }
 
+let safeInsets: SafeInsets = { top: 0, bottom: 0, left: 0, right: 0 };
+let keyboardHeight = 0;
+
 /** Applies the system-bar insets from AppService.SafeArea() to CSS variables.
  * The native side reports device pixels; CSS pixels are device pixels divided
  * by the device pixel ratio. An empty string means no insets. */
 export function applySafeArea(raw: string): void {
+  safeInsets = parseSafeArea(raw);
+  writeSafeArea();
+}
+
+/** Applies the soft keyboard height reported by the native side (device px).
+ * The bottom padding becomes the larger of the navigation bar and the keyboard
+ * so the bottom of the UI stays above the keyboard. A height of 0 means the
+ * keyboard is hidden. */
+export function applyKeyboardInset(heightPx: number): void {
+  keyboardHeight = Math.max(0, Number(heightPx) || 0);
+  writeSafeArea();
+}
+
+function writeSafeArea(): void {
   const style = document.documentElement.style;
-  let insets: { top?: number; bottom?: number; left?: number; right?: number } = {};
-  if (raw) {
-    try {
-      insets = JSON.parse(raw) ?? {};
-    } catch {
-      insets = {};
-    }
-  }
   const dpr = window.devicePixelRatio || 1;
-  const toCss = (v: unknown) => `${Math.max(0, Number(v) || 0) / dpr}px`;
-  style.setProperty('--safe-top', toCss(insets.top));
-  style.setProperty('--safe-bottom', toCss(insets.bottom));
-  style.setProperty('--safe-left', toCss(insets.left));
-  style.setProperty('--safe-right', toCss(insets.right));
+  const toCss = (v: number) => `${v / dpr}px`;
+  style.setProperty('--safe-top', toCss(safeInsets.top));
+  style.setProperty('--safe-bottom', toCss(bottomInset(safeInsets.bottom, keyboardHeight)));
+  style.setProperty('--safe-left', toCss(safeInsets.left));
+  style.setProperty('--safe-right', toCss(safeInsets.right));
 }

@@ -27,7 +27,8 @@
   import UpdateDialog from './lib/UpdateDialog.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import Welcome from './lib/Welcome.svelte';
-  import { applyAppearance, applySafeArea, resolvedDark, watchSystemTheme } from './lib/appearance';
+  import { applyAppearance, applyKeyboardInset, applySafeArea, resolvedDark, watchSystemTheme } from './lib/appearance';
+  import { keyboardHeightFromEvent } from './lib/safeArea';
   import { pickAndroidFolder } from './lib/androidFolder';
   import { errorMessage } from './lib/format';
   import type { DraggingMemo } from './lib/memoDrag';
@@ -94,6 +95,7 @@
   let pairUnsubscribe: (() => void) | undefined;
   let quitUnsubscribe: (() => void) | undefined;
   let libraryChangeUnsubscribe: (() => void) | undefined;
+  let keyboardUnsubscribe: (() => void) | undefined;
 
   let focusTitleToken = $state(0);
   let editorRef = $state.raw<{
@@ -169,6 +171,11 @@
         void reloadFromExternalChange();
       }
     });
+    // Android ではソフトウェアキーボードが開いても画面が縮まないため、
+    // キーボードの高さを画面下の余白に入れ、下部のUIをキーボードの上に保つ。
+    keyboardUnsubscribe = Events.On('common:keyboard', (event) => {
+      applyKeyboardInset(keyboardHeightFromEvent(event.data));
+    });
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('resize', refreshSafeArea);
@@ -181,6 +188,7 @@
       pairUnsubscribe?.();
       quitUnsubscribe?.();
       libraryChangeUnsubscribe?.();
+      keyboardUnsubscribe?.();
       mq.removeEventListener('change', syncNarrow);
       unwatchTheme();
       window.removeEventListener('keydown', onGlobalKey);

@@ -47,6 +47,7 @@ func main() {
 		}
 	}
 	app := application.New(opts)
+	watchSoftKeyboard()
 	svc.attach(app)
 	if err := svc.setupUpdater(); err != nil {
 		log.Fatal(err)
