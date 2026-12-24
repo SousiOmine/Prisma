@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
+  import { updatePercent } from './updateText';
 
   interface Props {
     update: UpdateStatus;
@@ -8,7 +9,7 @@
 
   let { update, onclick }: Props = $props();
 
-  const percent = $derived(Math.max(0, Math.min(100, Math.round(update.progress ?? 0))));
+  const percent = $derived(updatePercent(update.progress));
 
   const title = $derived.by(() => {
     if (update.state === 'ready') return `バージョン ${update.version} の準備ができました`;

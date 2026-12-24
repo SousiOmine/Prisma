@@ -389,3 +389,18 @@ func TestPairDenyAndApprove(t *testing.T) {
 		t.Fatalf("destination after restart = %+v, %v", dest, err)
 	}
 }
+
+func TestPendingListsOldestRequestFirst(t *testing.T) {
+	c := newBridgeTestCore(t)
+	s := New(c, "0.1.3", nil)
+	now := time.Now()
+	s.mu.Lock()
+	s.pairs["id-b"] = &pairAttempt{id: "id-b", token: "t1", client: "B", createdAt: now.Add(-time.Minute), expiresAt: now.Add(time.Minute)}
+	s.pairs["id-a"] = &pairAttempt{id: "id-a", token: "t2", client: "A", createdAt: now.Add(-2 * time.Minute), expiresAt: now.Add(time.Minute)}
+	s.pairs["id-c"] = &pairAttempt{id: "id-c", token: "t3", client: "C", createdAt: now, expiresAt: now.Add(time.Minute)}
+	s.mu.Unlock()
+	got := s.Pending()
+	if len(got) != 3 || got[0].ID != "id-a" || got[1].ID != "id-b" || got[2].ID != "id-c" {
+		t.Fatalf("Pending order = %+v", got)
+	}
+}

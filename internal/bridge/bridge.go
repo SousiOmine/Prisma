@@ -144,15 +144,24 @@ func (s *Server) Pending() []PairRequest {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]PairRequest, 0, len(s.pairs))
+	waiting := make([]*pairAttempt, 0, len(s.pairs))
 	for id, p := range s.pairs {
 		if now.After(p.expiresAt) {
 			delete(s.pairs, id)
 			continue
 		}
-		out = append(out, PairRequest{ID: p.id, Client: p.client})
+		waiting = append(waiting, p)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	sort.Slice(waiting, func(i, j int) bool {
+		if !waiting[i].createdAt.Equal(waiting[j].createdAt) {
+			return waiting[i].createdAt.Before(waiting[j].createdAt)
+		}
+		return waiting[i].id < waiting[j].id
+	})
+	out := make([]PairRequest, len(waiting))
+	for i, p := range waiting {
+		out[i] = PairRequest{ID: p.id, Client: p.client}
+	}
 	return out
 }
 

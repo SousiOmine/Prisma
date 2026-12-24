@@ -1,5 +1,10 @@
 // Small formatting helpers shared by the list and the editor.
 
+/** ゴミ箱の「元の場所」。ノートブックの階層を読みやすく区切る。 */
+export function formatOrigin(origin: string): string {
+  return origin ? origin.split('/').join(' / ') : '未分類';
+}
+
 /** Turns a Go error or a JS Error into a single line for the UI. */
 export function errorMessage(e: unknown): string {
   let message: string;

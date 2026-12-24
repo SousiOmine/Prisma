@@ -160,7 +160,6 @@ func (c *Core) ListTrash(libraryID string) ([]TrashEntry, error) {
 			doc = nil
 		}
 		entry := trashEntryOf(e.Name(), info, doc)
-		entry.DeletedAt = memo.FormatTime(info.ModTime())
 		items = append(items, trashItem{entry: entry, when: info.ModTime()})
 	}
 	sort.SliceStable(items, func(i, j int) bool {

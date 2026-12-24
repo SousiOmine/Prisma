@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -258,8 +259,8 @@ func (c *Core) webClipDestinationLocked(create bool) (WebClipDestination, error)
 			found = true
 			return false
 		}
-		rel, _, err := op.lib.CreateNotebook("", DefaultWebClipNotebook)
-		if err != nil {
+		rel := path.Join("", DefaultWebClipNotebook)
+		if _, _, err := op.lib.CreateNotebook("", DefaultWebClipNotebook); err != nil {
 			// The folder may already exist without having been scanned yet.
 			if _, rerr := c.refreshLocked(op); rerr != nil {
 				destErr = err

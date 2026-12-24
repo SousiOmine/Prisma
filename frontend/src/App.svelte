@@ -194,6 +194,8 @@
       window.removeEventListener('keydown', onGlobalKey);
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('resize', refreshSafeArea);
+      clearTimeout(searchTimer);
+      clearTimeout(focusTimer);
     };
   });
 
@@ -285,11 +287,24 @@
     }
   }
 
+  // 画面にモーダルが開いているか。戻る操作とキー操作で同じ判定を使う。
+  function hasOpenDialog(): boolean {
+    return (
+      settingsOpen ||
+      showLibraryDialog ||
+      !!renameTarget ||
+      !!confirm ||
+      updates.dialogOpen ||
+      pairRequests.length > 0 ||
+      !!moveTargetId
+    );
+  }
+
   function onGlobalKey(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
       e.preventDefault();
-      if (appState && !showLibraryDialog && !settingsOpen && !confirm && !renameTarget) void newMemo();
+      if (appState && !hasOpenDialog()) void newMemo();
     }
   }
 
@@ -325,6 +340,7 @@
     searchQuery = '';
     selectedMemoId = '';
     currentMemo = null;
+    memoLoading = false;
     notebooks = [];
     if (opts.clearMemos) memos = [];
     if (opts.clearTrash) {
@@ -386,6 +402,7 @@
     const id = selectedMemoId;
     if (!lib || !id || !currentMemo) return;
     const seq = memoSeq.peek();
+    const curBefore = currentMemo;
     let d: MemoDetail | null;
     try {
       d = await AppService.GetMemo(lib, id);
@@ -395,12 +412,15 @@
       memoSeq.invalidate();
       selectedMemoId = '';
       currentMemo = null;
+      memoLoading = false;
       showToast('開いていたメモが見つからなくなりました');
       return;
     }
     if (!d || !memoSeq.isCurrent(seq) || selectedMemoId !== id || lib !== activeLibraryId) return;
+    // 待っている間に保存や別の再読込で currentMemo が入れ替わっていたら、
+    // 古い読み取りは捨てる。updatedAt は秒単位なので同一秒の保存は検出できない。
     const cur = currentMemo;
-    if (!cur || cur.id !== d.id) return;
+    if (!cur || cur !== curBefore || cur.id !== d.id) return;
     if (
       cur.updatedAt === d.updatedAt &&
       cur.title === d.title &&
@@ -560,17 +580,14 @@
       trashEntries = trashEntries.filter((e) => e.name !== name);
       if (selectedTrashName === name) closeMobileTrash();
       showToast(d?.title ? `「${d.title}」を元に戻しました` : 'メモを元に戻しました');
-      void loadNotebooks();
-      void loadTags();
-      await loadTrash();
     } catch (err) {
+      if (lib === activeLibraryId) showToast(errorMessage(err));
+    } finally {
       if (lib === activeLibraryId) {
-        showToast(errorMessage(err));
         void loadNotebooks();
         void loadTags();
         await loadTrash();
       }
-    } finally {
       trashBusy = false;
     }
   }
@@ -623,6 +640,7 @@
 
   async function handleSelectView(libraryId: string, kind: ViewKind, notebookId = '', tag = '') {
     await editorRef?.flush?.();
+    clearTimeout(searchTimer);
     notebookDeleteSeq.invalidate();
     mobileNavOpen = false;
     if (libraryId !== activeLibraryId) {
@@ -664,8 +682,17 @@
     memoLoading = true;
     try {
       const d = await AppService.GetMemo(activeLibraryId, id);
-      if (memoSeq.isCurrent(seq) && d) currentMemo = d;
+      if (!memoSeq.isCurrent(seq)) return;
+      if (d) {
+        currentMemo = d;
+      } else if (selectedMemoId === id) {
+        // 一覧が古くて、外部で消されたメモを選んだとき。開いていたメモに戻す。
+        selectedMemoId = currentMemo?.id ?? '';
+        showToast('メモが見つからなくなりました');
+      }
     } catch (err) {
+      if (!memoSeq.isCurrent(seq)) return;
+      if (selectedMemoId === id) selectedMemoId = currentMemo?.id ?? '';
       showToast(errorMessage(err));
     } finally {
       if (memoSeq.isCurrent(seq)) memoLoading = false;
@@ -884,6 +911,7 @@
     memoSeq.invalidate();
     selectedMemoId = '';
     currentMemo = null;
+    memoLoading = false;
   }
 
   function handleSaved(d: MemoDetail) {
@@ -913,6 +941,7 @@
 
   async function handleTrash(id: string) {
     memoSeq.invalidate();
+    memoLoading = false;
     const lib = activeLibraryId;
     try {
       await editorRef?.flush?.();
@@ -1178,12 +1207,14 @@
   }
 
   let lastFocusRefresh = 0;
+  let focusTimer: ReturnType<typeof setTimeout> | undefined;
   function onWindowFocus() {
     if (booting || !activeLibraryId) return;
     const now = Date.now();
     if (now - lastFocusRefresh < 1200) return;
     lastFocusRefresh = now;
-    setTimeout(() => {
+    focusTimer = setTimeout(() => {
+      focusTimer = undefined;
       void (async () => {
         // 先に保存すると外部の変更を上書きするので、読み直してから判断する。
         if (activeLibraryId) await refreshLibrary();
@@ -1222,11 +1253,10 @@
     pairBusy = true;
     try {
       await AppService.AnswerPairRequest(req.id, allow);
-      pairRequests = pairRequests.slice(1);
     } catch (err) {
-      pairRequests = pairRequests.slice(1);
       showToast(errorMessage(err));
     } finally {
+      pairRequests = pairRequests.slice(1);
       pairBusy = false;
     }
   }

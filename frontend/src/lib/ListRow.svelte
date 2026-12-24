@@ -48,8 +48,11 @@
   }
 
   onDestroy(() => {
-    removeGhost();
-    onDragEnd?.();
+    // ドラッグしていない行が消えただけのときに、別の行のドラッグを終わらせない。
+    if (dragGhost) {
+      removeGhost();
+      onDragEnd?.();
+    }
   });
 
   function handleDragStart(e: DragEvent) {

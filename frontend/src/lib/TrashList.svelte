@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FolderInput, RotateCcw, Trash2 } from '@lucide/svelte';
   import type { TrashEntry } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import { formatListDate } from './format';
+  import { formatListDate, formatOrigin } from './format';
   import ListPane from './ListPane.svelte';
   import ListRow from './ListRow.svelte';
 
@@ -30,7 +30,7 @@
   }: Props = $props();
 
   function originText(entry: TrashEntry): string {
-    return entry.origin ? entry.origin.split('/').join(' / ') : '未分類';
+    return formatOrigin(entry.origin ?? '');
   }
 
   const menuItems = (entry: TrashEntry) => [

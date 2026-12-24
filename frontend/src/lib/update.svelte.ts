@@ -2,10 +2,10 @@ import { Events } from '@wailsio/runtime';
 import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
 import type { UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
 import { errorMessage } from './format';
+import { isUpdateWorking } from './updateText';
 
 const UPDATE_EVENT = 'prisma:update';
 const visibleStates = new Set(['available', 'downloading', 'verifying', 'installing', 'ready', 'error']);
-const workingStates = new Set(['checking', 'available', 'downloading', 'verifying', 'installing']);
 
 function hasUpdate(s: UpdateStatus | null): boolean {
   return !!s && !!s.version && visibleStates.has(s.state);
@@ -71,7 +71,7 @@ export function createUpdates(deps: UpdateDeps) {
   // 設定画面や「再試行」から呼ぶ、利用者が頼んだ更新確認。結果は status に
   // 反映され、確認そのものに失敗したときは error として画面に出る。
   async function checkManually() {
-    if (status && (workingStates.has(status.state) || status.state === 'ready')) return;
+    if (status && (isUpdateWorking(status.state) || status.state === 'ready')) return;
     const base: UpdateStatus = status ?? {
       currentVersion: deps.currentVersion(),
       state: 'idle',

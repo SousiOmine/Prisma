@@ -46,8 +46,6 @@ func (in *input) flag(name string) (string, bool) {
 	return v, ok
 }
 
-func (in *input) has(name string) bool { return in.set[name] }
-
 func (in *input) boolFlag(name string) bool { return in.bools[name] }
 
 type cmdSpec struct {

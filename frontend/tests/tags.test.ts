@@ -45,6 +45,7 @@ describe('tagNameError', () => {
     expect(tagNameError('あ'.repeat(51))).toBe('タグが長すぎます（50文字まで）');
     expect(tagNameError('仕事\t急ぎ')).toBe('タグに使えない文字が含まれています');
     expect(tagNameError('仕事\n急ぎ')).toBe('タグに使えない文字が含まれています');
+    expect(tagNameError('仕事\ufffd急ぎ')).toBe('タグに使えない文字が含まれています');
     expect(tagNameError('C#')).toBe('');
   });
 });

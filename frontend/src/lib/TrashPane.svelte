@@ -3,7 +3,7 @@
   import { Editor } from '@tiptap/core';
   import { ChevronLeft, RotateCcw, Trash2 } from '@lucide/svelte';
   import type { TrashDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import { formatFullDate } from './format';
+  import { formatFullDate, formatOrigin } from './format';
   import { createEditorExtensions } from './editorExtensions';
   import './editorShared.css';
 
@@ -35,7 +35,7 @@
     };
   });
 
-  const originText = $derived(entry.origin ? entry.origin.split('/').join(' / ') : '未分類');
+  const originText = $derived(formatOrigin(entry.origin ?? ''));
 </script>
 
 <main class="trash-pane" aria-label="削除したメモ">

@@ -1202,15 +1202,8 @@ public class WailsBridge {
             if (enabled != 0) {
                 if (keyboardListener != null) return;
                 keyboardListener = (v, insets) -> {
-                    int imeHeight = 0;
-                    boolean visible;
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        imeHeight = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                        visible = insets.isVisible(WindowInsets.Type.ime());
-                    } else {
-                        imeHeight = insets.getSystemWindowInsetBottom();
-                        visible = imeHeight > 0;
-                    }
+                    int imeHeight = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                    boolean visible = insets.isVisible(WindowInsets.Type.ime());
                     emitKeyboard(visible, imeHeight);
                     return insets;
                 };

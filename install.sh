@@ -42,11 +42,13 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--version)
 		[ $# -ge 2 ] || fail "--version の値がありません"
+		[ -n "$2" ] || fail "--version の値がありません"
 		version="$2"
 		shift 2
 		;;
 	--version=*)
 		version="${1#--version=}"
+		[ -n "$version" ] || fail "--version の値がありません"
 		shift
 		;;
 	--dir)
@@ -109,7 +111,7 @@ if command -v curl >/dev/null 2>&1; then
 	}
 elif command -v wget >/dev/null 2>&1; then
 	fetch() {
-		wget -q -O "$2" "$1"
+		wget -q --timeout=15 --tries=3 -O "$2" "$1"
 	}
 else
 	fail "curl または wget が見つかりません"

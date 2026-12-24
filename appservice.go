@@ -118,12 +118,6 @@ func (s *AppService) setActiveWindow(win *application.WebviewWindow) {
 	}
 }
 
-func (s *AppService) windowCount() int {
-	s.windows.mu.Lock()
-	defer s.windows.mu.Unlock()
-	return len(s.windows.list)
-}
-
 func (s *AppService) windowList() []*application.WebviewWindow {
 	s.windows.mu.Lock()
 	defer s.windows.mu.Unlock()

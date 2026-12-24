@@ -360,3 +360,25 @@ func TestWebClipTokens(t *testing.T) {
 		t.Fatalf("paired count after clear = %d", s.PairedCount)
 	}
 }
+
+func TestClipWebReusesExistingDefaultNotebookFolder(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 同期されてきた Webクリップ フォルダがまだ索引に載っていない状態。
+	if err := os.MkdirAll(filepath.Join(lib.Path, DefaultWebClipNotebook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.ClipWeb(WebClipInput{URL: "https://example.com/page", Title: "既存フォルダ", HTML: "<p>本文</p>"})
+	if err != nil {
+		t.Fatalf("ClipWeb with existing folder: %v", err)
+	}
+	if res.NotebookName != DefaultWebClipNotebook || res.NotebookID == "" {
+		t.Fatalf("res = %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(lib.Path, DefaultWebClipNotebook, res.ID+".html")); err != nil {
+		t.Fatalf("memo was not saved in the existing notebook: %v", err)
+	}
+}

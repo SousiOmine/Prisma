@@ -276,6 +276,71 @@ func TestRefreshPicksUpExternalFiles(t *testing.T) {
 	}
 }
 
+func TestRefreshDropsMemoThatStoppedBeingOne(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	id := "019b0000-0000-7000-8000-0000000000bb"
+	doc := memo.New(id, time.Now())
+	doc.Title = "メモとして書かれたファイル"
+	doc.BodyHTML = "<p>本文</p>"
+	path := filepath.Join(lib.Path, id+".html")
+	if err := os.WriteFile(path, memo.Encode(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.RefreshLibrary(lib.ID)
+	if err != nil || res.Added != 1 {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	// 外部で prisma:id のメタを消した。もう Prisma のメモではない。
+	if err := os.WriteFile(path, []byte("<!doctype html><html><head><title>ただのHTML</title></head><body><p>本文</p></body></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = c.RefreshLibrary(lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Removed != 1 || !res.Changed() {
+		t.Fatalf("non-memo file was not reported as removed: %+v", res)
+	}
+	if _, err := c.GetMemo(lib.ID, id); err == nil {
+		t.Fatal("memo stayed in the index after losing its metadata")
+	}
+}
+
+func TestRemoveLibraryWithMissingFolder(t *testing.T) {
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 一度開いて索引のハンドルを持たせてから、フォルダごと消える。
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(lib.Path); err != nil {
+		t.Fatal(err)
+	}
+	st := c.State()
+	if len(st.Libraries) != 1 || !st.Libraries[0].Missing || st.Libraries[0].ID != missingID(lib.Path) {
+		t.Fatalf("state after folder removal = %+v", st.Libraries)
+	}
+	if err := c.RemoveLibrary(st.Libraries[0].ID); err != nil {
+		t.Fatalf("RemoveLibrary(missing): %v", err)
+	}
+	if got := c.State().Libraries; len(got) != 0 {
+		t.Fatalf("libraries after removal = %+v", got)
+	}
+	if len(c.open) != 0 {
+		t.Fatalf("open libraries after removal = %d", len(c.open))
+	}
+}
+
 func TestRenameNotebookKeepsMemos(t *testing.T) {
 	c := newTestCore(t)
 	lib, _ := c.CreateLibrary("メモ")

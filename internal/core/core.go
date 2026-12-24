@@ -493,14 +493,18 @@ func (c *Core) RemoveLibrary(id string) error {
 		return err
 	}
 	for i, ref := range c.dev.Settings.Libraries {
-		if lib, err := vault.Open(ref.Path); err == nil && lib.Meta.ID == id {
-			if op, ok := c.open[id]; ok {
-				op.store.Close()
-				delete(c.open, id)
-			}
-			c.dev.Settings.Libraries = append(c.dev.Settings.Libraries[:i], c.dev.Settings.Libraries[i+1:]...)
-			return c.dev.Save()
+		lib, err := vault.Open(ref.Path)
+		if id != missingID(ref.Path) && (err != nil || lib.Meta.ID != id) {
+			continue
 		}
+		for key, op := range c.open {
+			if (lib != nil && key == lib.Meta.ID) || samePath(op.lib.Root, ref.Path) {
+				op.store.Close()
+				delete(c.open, key)
+			}
+		}
+		c.dev.Settings.Libraries = append(c.dev.Settings.Libraries[:i], c.dev.Settings.Libraries[i+1:]...)
+		return c.dev.Save()
 	}
 	return notFoundError("ライブラリが見つかりません")
 }
@@ -673,7 +677,11 @@ func (c *Core) refreshLocked(op *openedLibrary) (RefreshResult, error) {
 			if errors.Is(err, memo.ErrNotMemo) {
 				// Not a Prisma memo (any more). Drop an old row if there was one.
 				if had {
-					_, _ = op.store.DeleteMemoByRel(f.RelPath)
+					if _, derr := op.store.DeleteMemoByRel(f.RelPath); derr != nil {
+						res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", f.RelPath, derr))
+					} else {
+						res.Removed++
+					}
 				}
 				continue
 			}

@@ -435,8 +435,11 @@
           onSaved(saved);
         }
       } catch (err) {
-        if (currentId === id) dirty = true;
-        saveState = 'error';
+        // 別のメモを開いた後に古いメモの保存が失敗しても、今のメモの表示は変えない。
+        if (currentId === id) {
+          dirty = true;
+          saveState = 'error';
+        }
         rememberFailedSave({ id, title: t, html }, err);
       }
     })();

@@ -43,7 +43,7 @@ export function tagNameError(name: string): string {
   if ([...name].length > MAX_TAG_LENGTH) return 'タグが長すぎます（50文字まで）';
   for (const ch of name) {
     const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return 'タグに使えない文字が含まれています';
+    if (code === 0xfffd || code < 0x20 || (code >= 0x7f && code <= 0x9f)) return 'タグに使えない文字が含まれています';
   }
   return '';
 }
