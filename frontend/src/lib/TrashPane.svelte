@@ -5,6 +5,7 @@
   import type { TrashDetail } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
   import { formatFullDate, formatOrigin } from './format';
   import { createEditorExtensions } from './editorExtensions';
+  import { openClickedLink } from './editorLinks';
   import './editorShared.css';
 
   interface Props {
@@ -21,7 +22,12 @@
   let editorEl: HTMLDivElement;
   let editor = $state.raw<Editor | null>(null);
 
+  function onEditorClick(e: MouseEvent) {
+    void openClickedLink(e, () => {});
+  }
+
   onMount(() => {
+    editorEl.addEventListener('click', onEditorClick);
     const e = new Editor({
       element: editorEl,
       editable: false,
@@ -31,6 +37,7 @@
     });
     editor = e;
     return () => {
+      editorEl.removeEventListener('click', onEditorClick);
       e.destroy();
     };
   });

@@ -336,6 +336,7 @@ a {
   color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .editor-content .tiptap strong {

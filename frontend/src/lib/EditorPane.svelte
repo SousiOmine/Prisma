@@ -15,6 +15,7 @@
   import { createMemoSave } from './editorSave.svelte';
   import { createEditorToolbar } from './editorToolbarState.svelte';
   import { createMemoTags } from './memoTags.svelte';
+  import { openClickedLink } from './editorLinks';
   import './editorShared.css';
 
   interface Props {
@@ -127,8 +128,13 @@
             : '',
   );
 
+  function onEditorClick(e: MouseEvent) {
+    void openClickedLink(e, onError);
+  }
+
   onMount(() => {
     editorEl.addEventListener('click', cellMenu.openFromClick);
+    editorEl.addEventListener('click', onEditorClick);
     editorEl.addEventListener('keydown', handleEditorKeydown);
     editorEl.addEventListener('keydown', onEditorKeydownCapture, true);
     editorEl.addEventListener('compositionstart', onEditorCompositionStart);
@@ -167,6 +173,7 @@
       const pending = save.flush();
       save.dispose();
       editorEl.removeEventListener('click', cellMenu.openFromClick);
+      editorEl.removeEventListener('click', onEditorClick);
       editorEl.removeEventListener('keydown', handleEditorKeydown);
       editorEl.removeEventListener('keydown', onEditorKeydownCapture, true);
       editorEl.removeEventListener('compositionstart', onEditorCompositionStart);
