@@ -7,8 +7,6 @@ import "runtime"
 
 func isAndroid() bool { return runtime.GOOS == "android" }
 
-func isDarwin() bool { return runtime.GOOS == "darwin" }
-
 func isIOS() bool { return runtime.GOOS == "ios" }
 
 func isWindows() bool { return runtime.GOOS == "windows" }

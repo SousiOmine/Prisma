@@ -7,7 +7,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/icons"
 )
 
 // trayIconPNG is the 64px tray icon made from build/appicon.png. The full
@@ -15,6 +14,12 @@ import (
 //
 //go:embed build/tray.png
 var trayIconPNG []byte
+
+// appIconPNG is the full-size application icon used for the window and Dock
+// icon. Windows takes the icon from the executable resource instead.
+//
+//go:embed build/appicon.png
+var appIconPNG []byte
 
 // quitRequested is set once the app really quits. Until then closing the
 // window only hides it, so the browser extension bridge stays reachable.
@@ -45,11 +50,7 @@ func desktopSingleInstance(svc *AppService) *application.SingleInstanceOptions {
 // extension.
 func setupDesktopLifecycle(app *application.App, svc *AppService) {
 	tray := app.SystemTray.New()
-	if isDarwin() {
-		tray.SetTemplateIcon(icons.SystrayMacTemplate)
-	} else {
-		tray.SetIcon(trayIconPNG)
-	}
+	tray.SetIcon(trayIconPNG)
 	tray.SetTooltip("Prisma")
 	menu := app.NewMenu()
 	menu.Add("Prismaを開く").OnClick(func(*application.Context) {

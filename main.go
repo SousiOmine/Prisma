@@ -29,6 +29,7 @@ func main() {
 	opts := application.Options{
 		Name:        "Prisma",
 		Description: "即時に書き留めるメモアプリ",
+		Icon:        appIconPNG,
 		Services: []application.Service{
 			application.NewService(svc),
 		},

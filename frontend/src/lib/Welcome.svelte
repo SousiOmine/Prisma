@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Gem } from '@lucide/svelte';
   import { errorMessage } from './format';
 
   interface Props {
@@ -46,7 +45,7 @@
 
 <div class="welcome">
   <div class="welcome-inner">
-    <div class="mark" aria-hidden="true"><Gem size={26} strokeWidth={2} /></div>
+    <img class="mark" src="/symbol.png" alt="" width="56" height="56" />
     <h1>Prisma</h1>
     <p class="lead">思いついたことを、すぐに書き留める。</p>
 
@@ -92,14 +91,12 @@
   }
 
   .mark {
-    display: inline-grid;
-    place-items: center;
+    display: block;
     width: 56px;
     height: 56px;
-    margin-bottom: 14px;
-    border-radius: 16px;
-    background: var(--accent-soft);
-    color: var(--accent);
+    margin: 0 auto 14px;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08);
   }
 
   h1 {
