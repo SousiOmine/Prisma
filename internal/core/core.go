@@ -1059,13 +1059,23 @@ func (c *Core) TrashMemo(libraryID, memoID string) (string, error) {
 // Search returns memos matching every term of query, ranked with title
 // matches first.
 func (c *Core) Search(libraryID, query string, limit int) ([]MemoSummary, error) {
+	return c.search(libraryID, query, "", limit)
+}
+
+// SearchTag finds memos matching all terms of query that carry tag. An empty
+// tag is the same as Search.
+func (c *Core) SearchTag(libraryID, query, tag string, limit int) ([]MemoSummary, error) {
+	return c.search(libraryID, query, tag, limit)
+}
+
+func (c *Core) search(libraryID, query, tag string, limit int) ([]MemoSummary, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	op, err := c.ensureOpenLocked(libraryID)
 	if err != nil {
 		return nil, err
 	}
-	hits, err := op.store.Search(query, limit)
+	hits, err := op.store.SearchWithTag(query, tag, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -63,7 +63,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 
 - `cmd/prisma` が単体の `prisma` コマンド。Wails を起動せず `internal/core` を直接使い、アプリと同じライブラリフォルダ・端末設定・索引を共有する。
 - 出力は既定が整形テキスト。`--json` を付けたときだけ `{"ok":true,"data":…}` か `{"ok":false,"error":{"code":…}}` を標準出力に1つ返す。終了コードは 0 成功、1 入力・内容エラー、2 見つからない・曖昧、3 I/O・内部エラー。
-- メモ本文を書き換えるコマンドは持たない。`memo path` と `memo create` が絶対パスを返し、利用者は HTML ファイルを直接編集する。`memo touch` が `prisma:updated` と索引を更新し、`memo check` がメタ情報・エディタが扱うタグ・添付参照を検査する。`memo get` と `memo search` は本文を Markdown にして返す。`memo tag` はタグを追加・削除・全消去し、`--add` と `--remove` は複数回指定できる。
+- メモ本文を書き換えるコマンドは持たない。`memo path` と `memo create` が絶対パスを返し、利用者は HTML ファイルを直接編集する。`memo touch` が `prisma:updated` と索引を更新し、`memo check` がメタ情報・エディタが扱うタグ・添付参照を検査する。`memo get` と `memo search` は本文を Markdown にして返す。`memo tag` はタグを追加・削除・全消去し、`--add` と `--remove` は複数回指定できる。`memo list` と `memo search` は `--tag <tag>` でタグを絞り込める。
 - 対象は ID のほか、一意な名前・タイトル・パスと 8 文字以上の ID 接頭辞。複数一致したら推測せず候補を返す。読み取りの前に対象ライブラリを再スキャンする。
 - `internal/htmlmd` が HTML から Markdown への変換、`internal/memocheck` がメモファイルの検査。`memo check` の許容タグは Tiptap のスキーマに合わせ、エディタの拡張を変えたら更新する。
 - ビルドは `go build -o bin/prisma-cli ./cmd/prisma`。リリース資産の実行ファイル名は `prisma` または `prisma.exe`。テストは `go test ./internal/cli/...` ほか `go test ./internal/...` に含まれる。

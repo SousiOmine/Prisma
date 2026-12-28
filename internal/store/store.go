@@ -491,6 +491,12 @@ func normalizeWithSpans(s string) (string, []normSpan) {
 // the title or body. Title matches rank first. Matching happens in Go on
 // NFKC-normalized text so that Japanese needs no tokenizer.
 func (s *Store) Search(query string, limit int) ([]SearchHit, error) {
+	return s.SearchWithTag(query, "", limit)
+}
+
+// SearchWithTag is Search restricted to memos that carry tag. An empty tag
+// searches every memo.
+func (s *Store) SearchWithTag(query, tag string, limit int) ([]SearchHit, error) {
 	q := Normalize(strings.TrimSpace(query))
 	terms := strings.Fields(q)
 	if len(terms) == 0 {
@@ -535,6 +541,10 @@ func (s *Store) Search(query string, limit int) ([]SearchHit, error) {
 		if !ok {
 			continue
 		}
+		hitTags := decodeTags(tags)
+		if tag != "" && !containsTag(hitTags, tag) {
+			continue
+		}
 		if strings.Contains(nt, q) {
 			score += 100
 		}
@@ -544,7 +554,7 @@ func (s *Store) Search(query string, limit int) ([]SearchHit, error) {
 				NotebookID: notebookID,
 				Title:      title,
 				Snippet:    contextSnippet(body, terms),
-				Tags:       decodeTags(tags),
+				Tags:       hitTags,
 				CreatedAt:  created,
 				UpdatedAt:  updated,
 			},
@@ -568,6 +578,15 @@ func (s *Store) Search(query string, limit int) ([]SearchHit, error) {
 		out = append(out, m.hit)
 	}
 	return out, nil
+}
+
+func containsTag(tags []string, tag string) bool {
+	for _, t := range tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // Snippet window sizes. A snippet shows a little context before the match and

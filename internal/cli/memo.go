@@ -94,6 +94,12 @@ func (a *app) runMemoList(in *input) error {
 	} else if in.boolFlag("include-sub") {
 		return usageErr("--include-sub には --notebook が必要です。使い方: %s", in.usage)
 	}
+	if v, ok := in.flag("tag"); ok {
+		filter.Tag = normalizeTagArg(v)
+		if filter.Tag == "" {
+			return invalidErr("--tag にタグを指定してください")
+		}
+	}
 	limit, lerr := parseLimit(in.flags["limit"], 0)
 	if lerr != nil {
 		return lerr
@@ -131,7 +137,16 @@ func (a *app) runMemoSearch(in *input) error {
 	if err != nil {
 		return err
 	}
-	sums, err := a.c.Search(lib.ID, query, limit)
+	var sums []core.MemoSummary
+	if v, ok := in.flag("tag"); ok {
+		tag := normalizeTagArg(v)
+		if tag == "" {
+			return invalidErr("--tag にタグを指定してください")
+		}
+		sums, err = a.c.SearchTag(lib.ID, query, tag, limit)
+	} else {
+		sums, err = a.c.Search(lib.ID, query, limit)
+	}
 	if err != nil {
 		return opError(err)
 	}

@@ -69,3 +69,80 @@ func TestMemoTag(t *testing.T) {
 		t.Fatalf("clear+add code = %d", r.code)
 	}
 }
+
+func TestMemoSearchByTag(t *testing.T) {
+	setupEnv(t)
+	createLibrary(t, "メモ")
+	create := func(title string) string {
+		t.Helper()
+		e := mustOK(t, runCLI(t, "memo", "create", "--title", title, "--json"))
+		var m memoData
+		if err := json.Unmarshal(e.Data, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	appleWork := create("りんご 仕事")
+	appleHome := create("りんご 私用")
+	orangeWork := create("みかん 仕事")
+	mustOK(t, runCLI(t, "memo", "tag", appleWork, "--add", "仕事", "--json"))
+	mustOK(t, runCLI(t, "memo", "tag", orangeWork, "--add", "#仕事", "--json"))
+
+	listIDs := func(args ...string) []string {
+		t.Helper()
+		e := mustOK(t, runCLI(t, args...))
+		var items []memoData
+		if err := json.Unmarshal(e.Data, &items); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(items))
+		for _, it := range items {
+			ids = append(ids, it.ID)
+		}
+		return ids
+	}
+
+	// memo list --tag keeps only tagged memos.
+	got := listIDs("memo", "list", "--tag", "仕事", "--json")
+	if len(got) != 2 || !containsID(got, appleWork) || !containsID(got, orangeWork) {
+		t.Fatalf("list --tag 仕事 = %v", got)
+	}
+	if got := listIDs("memo", "list", "--tag", "#仕事", "--json"); len(got) != 2 {
+		t.Fatalf("list --tag #仕事 = %v", got)
+	}
+
+	// memo search --tag restricts text search to the tag.
+	got = listIDs("memo", "search", "りんご", "--tag", "仕事", "--json")
+	if len(got) != 1 || got[0] != appleWork {
+		t.Fatalf("search りんご --tag 仕事 = %v", got)
+	}
+	if got := listIDs("memo", "search", "りんご", "--json"); len(got) != 2 {
+		t.Fatalf("search りんご = %v", got)
+	}
+	if got := listIDs("memo", "search", "りんご", "--tag", "無いタグ", "--json"); len(got) != 0 {
+		t.Fatalf("search with missing tag = %v", got)
+	}
+	if got := listIDs("memo", "search", "みかん", "--tag", "仕事", "--json"); len(got) != 1 || got[0] != orangeWork {
+		t.Fatalf("search みかん --tag 仕事 = %v", got)
+	}
+	if got := listIDs("memo", "search", "みかん", "--tag", "仕事", "--json"); containsID(got, appleHome) {
+		t.Fatal("untagged memo leaked into tag search")
+	}
+	for _, args := range [][]string{
+		{"memo", "list", "--tag", "", "--json"},
+		{"memo", "search", "りんご", "--tag", "  ", "--json"},
+	} {
+		if r := runCLI(t, args...); r.code == 0 {
+			t.Errorf("%v succeeded with an empty tag", args)
+		}
+	}
+}
+
+func containsID(ids []string, id string) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
