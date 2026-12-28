@@ -115,6 +115,18 @@ func commandSpecs() []cmdSpec {
 			run: (*app).runMemoTouch,
 		},
 		{
+			noun: "memo", verb: "tag", usage: "prisma memo tag <memo> [--add <tag>]... [--remove <tag>]... [--clear] [--library <library>]",
+			summary: "メモのタグを追加・削除する",
+			values:  []string{"library", "add", "remove"}, bools: []string{"clear"},
+			flagHelp: []string{
+				"--add <tag>     追加するタグ。複数回指定できる",
+				"--remove <tag>  削除するタグ。複数回指定できる",
+				"--clear         タグをすべて外す",
+				lib,
+			},
+			run: (*app).runMemoTag,
+		},
+		{
 			noun: "memo", verb: "check", usage: "prisma memo check <memo> [--library <library>]",
 			summary: "メモファイルのメタ情報・タグ・画像参照を検査する",
 			values:  []string{"library"}, flagHelp: []string{lib},

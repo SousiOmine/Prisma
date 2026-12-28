@@ -385,6 +385,81 @@ func (a *app) runMemoTouch(in *input) error {
 	})
 }
 
+// normalizeTagArg trims a tag given on the command line the same way the
+// core trims tags typed in the editor.
+func normalizeTagArg(t string) string {
+	t = strings.TrimSpace(t)
+	return strings.TrimSpace(strings.TrimLeft(t, "#"))
+}
+
+func (a *app) runMemoTag(in *input) error {
+	if err := expectArgs(in, 1); err != nil {
+		return err
+	}
+	adds := in.all("add")
+	removes := in.all("remove")
+	clear := in.boolFlag("clear")
+	if len(adds) == 0 && len(removes) == 0 && !clear {
+		return usageErr("--add、--remove、--clear のどれかを指定してください。使い方: %s", in.usage)
+	}
+	if clear && len(adds) > 0 {
+		return usageErr("--clear と --add は同時に指定できません。使い方: %s", in.usage)
+	}
+	libSel, _ := in.flag("library")
+	lib, err := a.openLibrary(libSel)
+	if err != nil {
+		return err
+	}
+	ref, err := a.resolveMemo(lib, in.args[0])
+	if err != nil {
+		return err
+	}
+	cur, err := a.c.GetMemo(lib.ID, ref.ID)
+	if err != nil {
+		return opError(err)
+	}
+	tags := append([]string(nil), cur.Tags...)
+	if clear {
+		tags = nil
+	}
+	tags = append(tags, adds...)
+	if len(removes) > 0 {
+		drop := make(map[string]bool, len(removes))
+		for _, r := range removes {
+			if t := normalizeTagArg(r); t != "" {
+				drop[t] = true
+			}
+		}
+		kept := tags[:0]
+		for _, t := range tags {
+			if !drop[normalizeTagArg(t)] {
+				kept = append(kept, t)
+			}
+		}
+		tags = kept
+	}
+	d, err := a.c.SetMemoTags(lib.ID, ref.ID, tags)
+	if err != nil {
+		return opError(err)
+	}
+	out, err := a.detailRef(lib, d)
+	if err != nil {
+		return err
+	}
+	item := out.item()
+	return a.emit(item, func(w io.Writer) error {
+		tagText := "なし"
+		if len(item.Tags) > 0 {
+			tagText = strings.Join(item.Tags, ", ")
+		}
+		return writeFields(w, [][2]string{
+			{"ID", item.ID},
+			{"Title", displayTitle(item.Title)},
+			{"Tags", tagText},
+		})
+	})
+}
+
 func (a *app) runMemoCheck(in *input) error {
 	if err := expectArgs(in, 1); err != nil {
 		return err

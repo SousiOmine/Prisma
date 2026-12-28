@@ -37,6 +37,8 @@ type input struct {
 	flags map[string]string
 	set   map[string]bool
 	bools map[string]bool
+	// multi keeps every value of a --flag that may be given more than once.
+	multi map[string][]string
 	args  []string
 	usage string
 }
@@ -47,6 +49,9 @@ func (in *input) flag(name string) (string, bool) {
 }
 
 func (in *input) boolFlag(name string) bool { return in.bools[name] }
+
+// all returns every value given for a repeatable flag, in order.
+func (in *input) all(name string) []string { return in.multi[name] }
 
 type cmdSpec struct {
 	noun     string
@@ -290,6 +295,7 @@ func parseInput(tokens []string, spec *cmdSpec) (*input, *cliError) {
 		flags: make(map[string]string),
 		set:   make(map[string]bool),
 		bools: make(map[string]bool),
+		multi: make(map[string][]string),
 		usage: spec.usage,
 	}
 	values := make(map[string]bool, len(spec.values))
@@ -318,6 +324,7 @@ func parseInput(tokens []string, spec *cmdSpec) (*input, *cliError) {
 					val = tokens[i]
 				}
 				in.flags[name] = val
+				in.multi[name] = append(in.multi[name], val)
 				in.set[name] = true
 			case bools[name]:
 				on := true
