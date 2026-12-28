@@ -13,7 +13,7 @@
   import { createEditorImages } from './editorImages.svelte';
   import { handleEditorKeydown, handleEditorKeydownCapture, handleTitleKeydown } from './editorKeys';
   import { createMemoSave } from './editorSave.svelte';
-  import { createEditorToolbar } from './editorToolbar.svelte';
+  import { createEditorToolbar } from './editorToolbarState.svelte';
   import { createMemoTags } from './memoTags.svelte';
   import './editorShared.css';
 

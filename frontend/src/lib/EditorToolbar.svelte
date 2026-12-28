@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ToolbarItem } from './editorToolbar.svelte';
+  import type { ToolbarItem } from './editorToolbarState.svelte';
 
   interface Props {
     items: ToolbarItem[];
