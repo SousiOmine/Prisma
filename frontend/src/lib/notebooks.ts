@@ -23,6 +23,24 @@ export function flattenNotebooks(list: NotebookInfo[]): FlatNotebook[] {
   return out;
 }
 
+/** 折りたたまれたノートブックの配下を除いた並びを返す。 */
+export function visibleNotebooks(
+  notebooks: FlatNotebook[],
+  collapsed: Record<string, boolean | undefined>,
+): FlatNotebook[] {
+  const out: FlatNotebook[] = [];
+  let hideBelowDepth: number | null = null;
+  for (const nb of notebooks) {
+    if (hideBelowDepth !== null) {
+      if (nb.depth > hideBelowDepth) continue;
+      hideBelowDepth = null;
+    }
+    out.push(nb);
+    if (collapsed[nb.id]) hideBelowDepth = nb.depth;
+  }
+  return out;
+}
+
 /** 指定したノートブックと、その配下の ID をすべて集める。 */
 export function notebookSubtreeIds(notebooks: NotebookInfo[], rootId: string): Set<string> {
   const ids = new Set<string>([rootId]);

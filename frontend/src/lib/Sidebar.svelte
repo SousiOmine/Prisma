@@ -1,13 +1,14 @@
 <script lang="ts">
   import { ContextMenu } from 'bits-ui';
-  import { Check, ChevronDown, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Trash2, X } from '@lucide/svelte';
+  import { Check, ChevronDown, ChevronRight, Folder, FolderPlus, Inbox, LibraryBig, NotebookText, Pencil, Plus, Settings, Trash2, X } from '@lucide/svelte';
   import type {
     LibraryInfo,
     State,
     TagInfo,
   } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { FlatNotebook, ViewKind } from './types';
+  import { visibleNotebooks } from './notebooks';
   import ContextMenuContent from './ContextMenuContent.svelte';
   import {
     MEMO_DRAG_MIME,
@@ -68,6 +69,67 @@
 
   const libraries = $derived(appState.libraries ?? []);
   const activeLib = $derived(libraries.find((l) => l.id === activeLibraryId) ?? null);
+
+  // 折りたたんだノートブックの ID を端末に覚えておく。
+  const COLLAPSED_KEY = 'prisma.collapsedNotebooks';
+
+  function loadCollapsed(): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem(COLLAPSED_KEY);
+      const list: unknown = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(list)) return {};
+      const out: Record<string, boolean> = {};
+      for (const id of list) if (typeof id === 'string') out[id] = true;
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  let collapsed = $state<Record<string, boolean>>(loadCollapsed());
+
+  function saveCollapsed() {
+    try {
+      const ids = Object.keys(collapsed).filter((id) => collapsed[id]);
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(ids));
+    } catch {
+      // 保存できなくても、その場での折りたたみは動く。
+    }
+  }
+
+  function toggleCollapsed(id: string) {
+    if (collapsed[id]) delete collapsed[id];
+    else collapsed[id] = true;
+    saveCollapsed();
+  }
+
+  const hasChildren = $derived.by(() => {
+    const ids = new Set<string>();
+    for (const nb of notebooks) if (nb.parentId) ids.add(nb.parentId);
+    return ids;
+  });
+  const visible = $derived.by(() => visibleNotebooks(notebooks, collapsed));
+
+  // 表示中のノートブックが折りたたまれた親の下に隠れないよう、親を開く。
+  // 自分で折りたためるよう、折りたたみ状態の変化では反応させない。
+  $effect(() => {
+    const id = viewNotebookId;
+    const list = notebooks;
+    if (!id) return;
+    untrack(() => {
+      const byId = new Map(list.map((n) => [n.id, n]));
+      let cur = byId.get(id);
+      let changed = false;
+      while (cur?.parentId) {
+        if (collapsed[cur.parentId]) {
+          delete collapsed[cur.parentId];
+          changed = true;
+        }
+        cur = byId.get(cur.parentId);
+      }
+      if (changed) saveCollapsed();
+    });
+  });
 
   let libPickerOpen = $state(false);
   let libPickerEl = $state<HTMLDivElement | undefined>(undefined);
@@ -161,6 +223,10 @@
 
   function startCreate(parentId: string) {
     libPickerOpen = false;
+    if (parentId && collapsed[parentId]) {
+      delete collapsed[parentId];
+      saveCollapsed();
+    }
     beginCreate(activeLibraryId, parentId);
   }
 
@@ -273,10 +339,21 @@
         {@render nameInput(0)}
       {/if}
 
-      {#each notebooks as nb (nb.id)}
+      {#each visible as nb (nb.id)}
         <ContextMenu.Root>
           <ContextMenu.Trigger class="ctx-trigger">
             <div class="nb-row" style="--depth:{nb.depth}">
+              {#if hasChildren.has(nb.id)}
+                <button
+                  class="nb-toggle"
+                  aria-label={collapsed[nb.id] ? nb.name + 'を展開する' : nb.name + 'を折りたたむ'}
+                  aria-expanded={!collapsed[nb.id]}
+                  data-drop-notebook={nb.id}
+                  onclick={() => toggleCollapsed(nb.id)}
+                >
+                  <ChevronRight size={14} strokeWidth={2.1} aria-hidden="true" />
+                </button>
+              {/if}
               <button
                 class="nav-item"
                 class:active={viewKind === 'notebook' && viewNotebookId === nb.id}
@@ -717,6 +794,35 @@
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
+    padding-left: calc(24px + var(--depth, 0) * 14px);
+  }
+
+  .nb-toggle {
+    position: absolute;
+    top: 50%;
+    left: calc(1px + var(--depth, 0) * 14px);
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 21px;
+    height: 28px;
+    border-radius: 6px;
+    color: var(--text-tertiary);
+    transform: translateY(-50%);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .nb-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .nb-toggle :global(svg) {
+    transition: transform 0.15s ease;
+  }
+
+  .nb-toggle[aria-expanded='true'] :global(svg) {
+    transform: rotate(90deg);
   }
 
   .trash-nav {
@@ -732,7 +838,7 @@
     align-items: center;
     gap: 8px;
     height: 34px;
-    padding: 0 8px 0 calc(10px + var(--depth, 0) * 14px);
+    padding: 0 8px 0 calc(24px + var(--depth, 0) * 14px);
   }
 
   .new-nb :global(svg) {
