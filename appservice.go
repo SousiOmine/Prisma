@@ -479,6 +479,12 @@ func (s *AppService) ClipShared(libraryID, notebookID, text, subject string) (*c
 	return s.core.ClipShared(libraryID, notebookID, text, subject)
 }
 
+// ClipSharedToDestination creates a memo from text shared into Prisma in the
+// destination chosen in the settings screen.
+func (s *AppService) ClipSharedToDestination(text, subject string) (*core.MemoDetail, error) {
+	return s.core.ClipSharedToDestination(text, subject)
+}
+
 // TrashMemo moves a memo to the library's trash folder and returns the name
 // of the file in the trash.
 func (s *AppService) TrashMemo(libraryID, memoID string) (string, error) {

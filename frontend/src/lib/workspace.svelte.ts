@@ -47,11 +47,20 @@ export function createWorkspace(s: WorkspaceState, deps: WorkspaceDeps) {
     closeMobileTrash: () => trash.closeMobileTrash(),
   });
 
-  const share = createShare(s, {
+  let share!: ReturnType<typeof createShare>;
+  const library = createLibraryActions(s, {
+    resetViewState: (opts) => view.resetViewState(opts),
+    refreshLibrary: () => view.refreshLibrary(),
+    flushPendingShare: () => share.flushPendingShare(),
+    loadPlatform: () => preferences.loadPlatform(),
+  });
+
+  share = createShare(s, {
     toast,
     loadMemos: () => view.loadMemos(),
     loadNotebooks: () => view.loadNotebooks(),
     closeMobileTrash: () => trash.closeMobileTrash(),
+    activateLibrary: (id) => library.activateLibrary(id),
   });
 
   const memo = createMemoActions(s, {
@@ -79,13 +88,6 @@ export function createWorkspace(s: WorkspaceState, deps: WorkspaceDeps) {
     loadTags: () => view.loadTags(),
     loadMemos: () => view.loadMemos(),
     loadTrash: () => trash.loadTrash(),
-  });
-
-  const library = createLibraryActions(s, {
-    resetViewState: (opts) => view.resetViewState(opts),
-    refreshLibrary: () => view.refreshLibrary(),
-    flushPendingShare: () => share.flushPendingShare(),
-    loadPlatform: () => preferences.loadPlatform(),
   });
 
   const shell = createShell(s, {

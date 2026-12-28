@@ -10,6 +10,8 @@ export interface ShareDeps {
   loadMemos: () => Promise<void>;
   loadNotebooks: () => Promise<boolean>;
   closeMobileTrash: () => void;
+  /** 保存先が別のライブラリなら、そのライブラリへ切り替える。 */
+  activateLibrary: (id: string) => Promise<void>;
 }
 
 export function createShare(s: WorkspaceState, deps: ShareDeps) {
@@ -29,21 +31,26 @@ export function createShare(s: WorkspaceState, deps: ShareDeps) {
     sharedBusy = true;
     deps.toast.show('共有された内容をメモにしています…');
     try {
-      const notebookId = s.viewKind === 'notebook' ? s.viewNotebookId : '';
-      const d = await AppService.ClipShared(s.activeLibraryId, notebookId, input.text, input.subject ?? '');
+      // 共有されたメモは、開いている画面のノートブックではなく設定画面の
+      // 保存先へ入れる。
+      const d = await AppService.ClipSharedToDestination(input.text, input.subject ?? '');
       if (!d) return;
-      if (s.viewKind === 'trash') {
-        s.viewKind = 'all';
-        s.viewNotebookId = '';
-        s.viewTag = '';
-        s.searchQuery = '';
-        deps.closeMobileTrash();
-      } else if (s.viewKind === 'tag') {
-        s.viewKind = 'all';
-        s.viewTag = '';
+      if (d.libraryId && d.libraryId !== s.activeLibraryId) {
+        await deps.activateLibrary(d.libraryId);
+      } else {
+        if (s.viewKind === 'trash') {
+          s.viewKind = 'all';
+          s.viewNotebookId = '';
+          s.viewTag = '';
+          s.searchQuery = '';
+          deps.closeMobileTrash();
+        } else if (s.viewKind === 'tag') {
+          s.viewKind = 'all';
+          s.viewTag = '';
+        }
+        if (s.searchQuery.trim()) s.searchQuery = '';
+        await deps.loadMemos();
       }
-      if (s.searchQuery.trim()) s.searchQuery = '';
-      await deps.loadMemos();
       s.selectedMemoId = d.id;
       s.currentMemo = d;
       s.memoSeq.invalidate();

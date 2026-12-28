@@ -63,6 +63,73 @@ func (c *Core) AttachmentPath(name string) (string, error) {
 	return "", notFoundError("添付ファイルが見つかりません")
 }
 
+// sharedClipContent is the fetched text of one shared item before it is
+// written into a notebook.
+type sharedClipContent struct {
+	title     string
+	targetURL string
+	body      string
+	page      *clipPage
+	images    []clipImageData
+}
+
+// fetchSharedClip reads the text shared into Prisma and, when it contains a
+// URL, downloads the page and its images. Network work happens here without
+// holding c.mu.
+func fetchSharedClip(text, subject string) (*sharedClipContent, error) {
+	text = strings.TrimSpace(text)
+	subject = strings.TrimSpace(subject)
+	if text == "" {
+		text = subject
+	}
+	if text == "" {
+		return nil, errors.New("共有されたテキストがありません")
+	}
+	sc := &sharedClipContent{targetURL: firstURL(text)}
+	if sc.targetURL != "" {
+		sc.title, sc.page = clipWebPageFor(sc.targetURL, subject)
+		if sc.page != nil {
+			sc.images = downloadClipImages(sc.page.images)
+		}
+	} else {
+		sc.title = subject
+		if sc.title == "" {
+			sc.title = firstLine(text)
+		}
+		sc.body = textClipHTML(text)
+	}
+	sc.title = clipTitle(sc.title, "共有メモ")
+	return sc, nil
+}
+
+// bodyHTML composes the memo body with attachment links relative to
+// notebookRel.
+func (sc *sharedClipContent) bodyHTML(op *openedLibrary, notebookRel string) string {
+	if sc.targetURL == "" {
+		return sc.body
+	}
+	if sc.page != nil {
+		return clipBodyHTML(saveClipImages(op, sc.images), notebookRel, sc.targetURL, sc.page)
+	}
+	return linkOnlyHTML(sc.targetURL)
+}
+
+// saveSharedClip writes the fetched content as a new memo in the given
+// notebook and returns its detail.
+func (c *Core) saveSharedClip(op *openedLibrary, libraryID, notebookID, notebookRel string, sc *sharedClipContent) (*MemoDetail, error) {
+	now := time.Now()
+	id := uuidv7.NewAt(now)
+	doc := memo.New(id, now)
+	doc.Title = sc.title
+	doc.BodyHTML = sc.bodyHTML(op, notebookRel)
+	rel := vault.MemoRelPath(notebookRel, id)
+	_, d, err := createMemoLocked(op, libraryID, notebookID, rel, doc)
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
 // ClipShared turns text shared into Prisma into a new memo. When the text
 // contains a URL the page's title, readable text and images are fetched;
 // images are saved as content-addressed attachments. A page that cannot be
@@ -90,32 +157,10 @@ func (c *Core) ClipShared(libraryID, notebookID, text, subject string) (*MemoDet
 	}
 	c.mu.Unlock()
 
-	text = strings.TrimSpace(text)
-	subject = strings.TrimSpace(subject)
-	if text == "" {
-		text = subject
+	sc, err := fetchSharedClip(text, subject)
+	if err != nil {
+		return nil, err
 	}
-	if text == "" {
-		return nil, errors.New("共有されたテキストがありません")
-	}
-
-	var title, body string
-	targetURL := firstURL(text)
-	var page *clipPage
-	var images []clipImageData
-	if targetURL != "" {
-		title, page = clipWebPageFor(targetURL, subject)
-		if page != nil {
-			images = downloadClipImages(page.images)
-		}
-	} else {
-		title = subject
-		if title == "" {
-			title = firstLine(text)
-		}
-		body = textClipHTML(text)
-	}
-	title = clipTitle(title, "共有メモ")
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -127,25 +172,53 @@ func (c *Core) ClipShared(libraryID, notebookID, text, subject string) (*MemoDet
 	if err != nil {
 		return nil, err
 	}
-	if targetURL != "" {
-		if page != nil {
-			body = clipBodyHTML(saveClipImages(op, images), notebookRel, targetURL, page)
-		} else {
-			body = linkOnlyHTML(targetURL)
-		}
-	}
+	return c.saveSharedClip(op, libraryID, notebookID, notebookRel, sc)
+}
 
-	now := time.Now()
-	id := uuidv7.NewAt(now)
-	doc := memo.New(id, now)
-	doc.Title = title
-	doc.BodyHTML = body
-	rel := vault.MemoRelPath(notebookRel, id)
-	_, d, err := createMemoLocked(op, libraryID, notebookID, rel, doc)
+// ClipSharedToDestination turns text shared into Prisma into a new memo in
+// the configured web clip destination, creating the default "Webクリップ"
+// notebook when needed. The share sheet uses it so the memo lands where the
+// settings screen says instead of the notebook that happens to be open.
+// Like ClipWeb, the destination is resolved again after downloading so a
+// change made during the download is respected.
+func (c *Core) ClipSharedToDestination(text, subject string) (*MemoDetail, error) {
+	c.mu.Lock()
+	dest, err := c.webClipDestinationLocked(true)
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	op, err := c.ensureOpenLocked(dest.LibraryID)
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	if _, err := notebookRelFor(op, dest.NotebookID); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.mu.Unlock()
+
+	sc, err := fetchSharedClip(text, subject)
 	if err != nil {
 		return nil, err
 	}
-	return d, nil
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	dest, err = c.webClipDestinationLocked(true)
+	if err != nil {
+		return nil, err
+	}
+	op, err = c.ensureOpenLocked(dest.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	notebookRel, err := notebookRelFor(op, dest.NotebookID)
+	if err != nil {
+		return nil, err
+	}
+	return c.saveSharedClip(op, dest.LibraryID, dest.NotebookID, notebookRel, sc)
 }
 
 // notebookRelFor resolves a notebook ID to its folder relative to the

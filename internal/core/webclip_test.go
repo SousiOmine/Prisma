@@ -151,6 +151,70 @@ func TestClipSharedWebPage(t *testing.T) {
 	}
 }
 
+func TestClipSharedToDestination(t *testing.T) {
+	ts, _, _ := clipTestServer(t)
+	c := newTestCore(t)
+	lib, err := c.CreateLibrary("メモ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RefreshLibrary(lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	nb, err := c.CreateNotebook(lib.ID, "", "保存先")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SetWebClipDestination(lib.ID, nb.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// The configured notebook receives shared text and pages.
+	d, err := c.ClipSharedToDestination("買い物メモ\nりんご", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.NotebookID != nb.ID || d.Title != "買い物メモ" {
+		t.Fatalf("shared memo = %+v (notebook %q, want %q)", d, d.NotebookID, nb.ID)
+	}
+	d2, err := c.ClipSharedToDestination(ts.URL+"/page", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2.NotebookID != nb.ID || d2.Title != "テストページ" {
+		t.Fatalf("shared page = %+v (notebook %q, want %q)", d2, d2.NotebookID, nb.ID)
+	}
+	if !strings.Contains(d2.BodyHTML, `src="../.prisma/attachments/`) {
+		t.Error("page shared into a notebook should reference attachments one level up")
+	}
+
+	// With no destination chosen, the default "Webクリップ" notebook is
+	// created and used.
+	if _, err := c.SetWebClipDestination("", ""); err != nil {
+		t.Fatal(err)
+	}
+	d3, err := c.ClipSharedToDestination("既定の保存先", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nbs, err := c.ListNotebooks(lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, n := range nbs {
+		if n.Name == DefaultWebClipNotebook {
+			found = true
+			if d3.NotebookID != n.ID {
+				t.Fatalf("default destination memo notebook = %q, want %q", d3.NotebookID, n.ID)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("default notebook was not created: %+v", nbs)
+	}
+}
+
 func TestClipSharedFallbacks(t *testing.T) {
 	ts, _, _ := clipTestServer(t)
 	c := newTestCore(t)
