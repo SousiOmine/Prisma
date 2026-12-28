@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/SousiOmine/Prisma/internal/fsattr"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -26,9 +28,10 @@ type Watcher struct {
 	once sync.Once
 }
 
-// New starts watching root. The .prisma directory is skipped because it holds
-// app-managed attachments and metadata. The callback runs without any lock
-// held; it may call back into the watcher through Close.
+// New starts watching root. Hidden folders are skipped: .prisma holds
+// app-managed attachments and metadata, and sync tools keep their own caches
+// in hidden folders. The callback runs without any lock held; it may call back
+// into the watcher through Close.
 func New(root string, delay time.Duration, onChange func()) (*Watcher, error) {
 	if delay <= 0 {
 		delay = 500 * time.Millisecond
@@ -131,7 +134,7 @@ func (w *Watcher) syncDirs() error {
 		if !d.IsDir() {
 			return nil
 		}
-		if p != w.root && d.Name() == ".prisma" {
+		if p != w.root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || fsattr.HiddenDir(p, d)) {
 			return filepath.SkipDir
 		}
 		seen[p] = struct{}{}

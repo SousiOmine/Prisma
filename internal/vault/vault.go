@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SousiOmine/Prisma/internal/fsattr"
 	"github.com/SousiOmine/Prisma/internal/memo"
 	"github.com/SousiOmine/Prisma/internal/uuidv7"
 )
@@ -174,7 +175,8 @@ type Tree struct {
 }
 
 // Scan walks the library and returns its folders and HTML files without
-// parsing any memo. Hidden folders and node_modules are skipped.
+// parsing any memo. Hidden folders, including Windows hidden or system
+// folders such as MEGAsync's Rubbish cache, and node_modules are skipped.
 func (l *Library) Scan() (Tree, error) {
 	var tree Tree
 	err := filepath.WalkDir(l.Root, func(p string, d fs.DirEntry, err error) error {
@@ -190,7 +192,7 @@ func (l *Library) Scan() (Tree, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if isIgnoredDir(d.Name()) {
+			if isIgnoredDir(d.Name()) || fsattr.HiddenDir(p, d) {
 				return filepath.SkipDir
 			}
 			tree.Dirs = append(tree.Dirs, Dir{RelPath: rel, Name: d.Name()})
