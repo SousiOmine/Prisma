@@ -169,6 +169,7 @@
     if (padding) declarations.push(`padding:${padding}`);
     if (overflow) declarations.push(`overflow:${overflow}`);
     if (overflowY) declarations.push(`overflow-y:${overflowY}`);
+    if (overflowY === 'auto') declarations.push('scrollbar-gutter:stable');
     if (dialogStyle) declarations.push(dialogStyle);
     return declarations.join(';');
   });

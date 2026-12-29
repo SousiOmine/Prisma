@@ -232,6 +232,22 @@ a {
   background-color: rgba(120, 120, 130, 0.35);
 }
 
+/* スクロールバーが出たり消えたりしても、内容の幅と高さが変わらないように
+   スクロール領域の余白を常に確保する。 */
+.ed-scroll,
+.sidebar-scroll,
+.list-scroll,
+.side,
+.panel,
+.destinations,
+.lib-menu,
+.tag-suggest,
+.details,
+.notes p,
+.update-notes p {
+  scrollbar-gutter: stable;
+}
+
 /* ------------------------------------------------------------------ */
 /* Editor content (Tiptap / ProseMirror). Generated HTML is global.    */
 /* ------------------------------------------------------------------ */
@@ -317,7 +333,7 @@ a {
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--bg-plain);
-  overflow-x: auto;
+  overflow-x: scroll;
 }
 
 .editor-content .tiptap pre code {
@@ -393,7 +409,7 @@ a {
 /* Tables. Cells are real HTML tables in the memo file. */
 .editor-content .tiptap .tableWrapper {
   margin: 0 0 0.55em;
-  overflow-x: auto;
+  overflow-x: scroll;
 }
 
 .editor-content .tiptap table {
