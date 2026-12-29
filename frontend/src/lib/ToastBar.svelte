@@ -37,7 +37,7 @@
   .toast {
     position: fixed;
     left: 50%;
-    bottom: calc(26px + var(--safe-bottom));
+    bottom: calc(24px + var(--safe-bottom));
     z-index: 100;
     display: flex;
     align-items: center;

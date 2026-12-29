@@ -53,7 +53,7 @@
     align-items: center;
     gap: 8px;
     height: 32px;
-    padding: 0 8px 0 calc(24px + var(--depth, 0) * 14px);
+    padding: 0 8px 0 calc(24px + var(--depth, 0) * 16px);
   }
 
   .new-nb :global(svg) {

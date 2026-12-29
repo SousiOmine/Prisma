@@ -273,7 +273,7 @@
     gap: 8px;
     width: 100%;
     height: 32px;
-    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
+    padding: 0 8px 0 calc(8px + var(--depth, 0) * 16px);
     border-radius: var(--radius-sm);
     font-size: var(--fs-sm);
     color: var(--text);
@@ -338,12 +338,12 @@
   .nb-row .nav-item {
     flex: 1;
     min-width: 0;
-    padding-left: calc(24px + var(--depth, 0) * 14px);
+    padding-left: calc(24px + var(--depth, 0) * 16px);
   }
   .nb-toggle {
     position: absolute;
     top: 50%;
-    left: calc(1px + var(--depth, 0) * 14px);
+    left: calc(var(--depth, 0) * 16px);
     z-index: 1;
     display: grid;
     place-items: center;

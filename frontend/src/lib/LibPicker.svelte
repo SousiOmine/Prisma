@@ -133,7 +133,7 @@
 
   .lib-menu {
     position: absolute;
-    bottom: calc(100% + 6px);
+    bottom: calc(100% + 8px);
     left: 0;
     right: 0;
     z-index: 40;
