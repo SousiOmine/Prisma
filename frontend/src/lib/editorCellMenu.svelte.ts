@@ -77,7 +77,7 @@ export function createCellMenu(getEditor: () => Editor | null) {
   }
 
   function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && menu) {
+    if (e.key === 'Escape' && menu && !e.defaultPrevented) {
       e.preventDefault();
       menu = null;
     }

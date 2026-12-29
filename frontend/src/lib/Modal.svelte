@@ -40,6 +40,11 @@
     return modalStack.length > 0 && modalStack[modalStack.length - 1] === id;
   }
 
+  /** モーダルが1つでも開いているか。外の画面がキー操作を横取りしないために見る。 */
+  export function anyModalOpen(): boolean {
+    return modalStack.length > 0;
+  }
+
   // 最前面のダイアログ以外（アプリ本体・下に重なった Modal・トーストなど）を
   // inert にして、マウスもキーボードも届かないようにする。
   function syncInert() {

@@ -29,7 +29,7 @@
       if (libPickerEl && !libPickerEl.contains(e.target as Node)) open = false;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         open = false;
       }

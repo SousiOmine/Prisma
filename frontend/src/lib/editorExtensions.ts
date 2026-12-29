@@ -11,6 +11,7 @@ import { ResizableImage } from './imageResize';
 import { BlockIndent } from './indent';
 import { TableCellMenu } from './tableCellMenu';
 import { TableColumnResizeFix } from './tableResize';
+import { MemoSearchHighlight } from './memoSearchHighlight';
 
 export interface EditorExtensionsOptions {
   /**
@@ -23,10 +24,12 @@ export interface EditorExtensionsOptions {
   resizableImages?: boolean;
   /** 本文が空のときに出す文言。省略するとプレースホルダーは出さない。 */
   placeholder?: string;
+  /** メモ内検索の一致を強調する。編集用だけ true。 */
+  memoSearch?: boolean;
 }
 
 export function createEditorExtensions(options: EditorExtensionsOptions = {}): Extensions {
-  const { resizableTables = false, resizableImages = false, placeholder } = options;
+  const { resizableTables = false, resizableImages = false, placeholder, memoSearch = false } = options;
   const extensions: Extensions = [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -46,5 +49,6 @@ export function createEditorExtensions(options: EditorExtensionsOptions = {}): E
   );
   if (resizableTables) extensions.push(TableCellMenu);
   if (placeholder) extensions.push(Placeholder.configure({ placeholder }));
+  if (memoSearch) extensions.push(MemoSearchHighlight);
   return extensions;
 }

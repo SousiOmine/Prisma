@@ -8,12 +8,14 @@
   import { IMAGE_ACCEPT } from './imageAttach';
   import CellMenu from './CellMenu.svelte';
   import EditorToolbar from './EditorToolbar.svelte';
+  import MemoSearchBar from './MemoSearchBar.svelte';
   import TagRow from './TagRow.svelte';
   import { createCellMenu } from './editorCellMenu.svelte';
   import { createEditorImages } from './editorImages.svelte';
   import { handleEditorKeydown, handleEditorKeydownCapture, handleTitleKeydown } from './editorKeys';
   import { createMemoSave } from './editorSave.svelte';
   import { createEditorToolbar } from './editorToolbarState.svelte';
+  import { createMemoSearch } from './editorMemoSearch.svelte';
   import { createMemoTags } from './memoTags.svelte';
   import { openClickedLink } from './editorLinks';
   import './editorShared.css';
@@ -116,6 +118,9 @@
   // 表のセルの「⋯」ボタンから開くメニュー。
   const cellMenu = createCellMenu(() => editor);
 
+  // メモ内検索（Ctrl+F / Cmd+F）。検索語は本文を書き換えず、一致を強調するだけ。
+  const memoSearch = createMemoSearch({ getEditor: () => editor });
+
   const saveText = $derived(
     images.busy > 0
       ? '画像を追加中…'
@@ -146,6 +151,7 @@
         resizableTables: true,
         resizableImages: true,
         placeholder: 'ここに書き留める…',
+        memoSearch: true,
       }),
       content: memo.bodyHtml || '',
       editorProps: {
@@ -156,6 +162,8 @@
         if (!applying) {
           images.scanInline();
           save.markDirty();
+          // IME の変換中は強調を組み直さない。確定後にまとめて行う。
+          if (!editorComposing) memoSearch.docChanged();
         }
       },
       onTransaction: () => {
@@ -168,6 +176,7 @@
     updatedAt = memo.updatedAt;
     tags.sync(memo.tags);
     toolbar.refresh();
+    memoSearch.reset();
 
     return () => {
       const pending = save.flush();
@@ -205,6 +214,7 @@
       updatedAt = m.updatedAt;
       tags.sync(m.tags);
       save.reset();
+      memoSearch.reset();
       applying = true;
       cur.commands.setContent(m.bodyHtml || '', { emitUpdate: false });
       applying = false;
@@ -236,6 +246,7 @@
     if (!editorComposing) return;
     editorComposing = false;
     toolbar.refresh();
+    memoSearch.docChanged();
     if (save.dirty) save.markDirty();
   }
 
@@ -291,6 +302,7 @@
     editor.commands.setContent(next.bodyHtml || '', { emitUpdate: false });
     applying = false;
     toolbar.refresh();
+    memoSearch.docChanged();
     return true;
   }
 </script>
@@ -311,6 +323,7 @@
         <span class="meta-save" class:error={save.state === 'error'} aria-live="polite">{saveText}</span>
       {/if}
     </div>
+    <MemoSearchBar search={memoSearch} {mod} />
   </header>
 
   <div class="ed-scroll">

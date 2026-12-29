@@ -647,6 +647,17 @@ a {
   border-top-color: var(--text);
 }
 
+/* メモ内検索の一致。現在の一致だけアクセント色で塗る。 */
+.editor-content .tiptap .memo-search-match {
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.editor-content .tiptap .memo-search-match.is-active {
+  background: var(--accent-soft-strong);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 /* ------------------------------------------------------------------ */
 /* Note list / trash list panes (ListPane, ListRow). Shared by         */
 /* NoteList.svelte and TrashList.svelte.                               */
