@@ -50,8 +50,8 @@
   .update-card {
     display: block;
     width: 100%;
-    margin-bottom: 6px;
-    padding: 9px 10px 10px;
+    margin-bottom: 8px;
+    padding: 8px 8px 8px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--bg);
@@ -66,7 +66,7 @@
 
   .update-title {
     display: block;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     line-height: 1.45;
     color: var(--text);
@@ -74,17 +74,17 @@
 
   .update-detail {
     display: block;
-    margin-top: 1px;
-    font-size: 11.5px;
+    margin-top: 4px;
+    font-size: var(--fs-xs);
     line-height: 1.45;
     color: var(--text-secondary);
   }
 
   .update-track {
     display: block;
-    height: 3px;
-    margin-top: 7px;
-    border-radius: 999px;
+    height: 4px;
+    margin-top: 8px;
+    border-radius: var(--radius-pill);
     background: var(--bg-field);
     overflow: hidden;
   }
@@ -92,7 +92,7 @@
   .update-fill {
     display: block;
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--text-secondary);
     transition: width 0.2s ease;
   }

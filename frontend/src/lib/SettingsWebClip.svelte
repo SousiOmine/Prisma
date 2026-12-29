@@ -79,28 +79,28 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 36px;
+    min-height: 40px;
   }
 
   .field + .field {
-    margin-top: 10px;
+    margin-top: 8px;
   }
 
   .field-label {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .select {
     min-width: 0;
-    max-width: 240px;
-    height: 30px;
+    max-width: 328px;
+    height: 32px;
     padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--bg-field);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     text-overflow: ellipsis;
   }
 
@@ -112,7 +112,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
   }
 
@@ -120,17 +120,17 @@
     min-width: 0;
     overflow: hidden;
     color: var(--text-secondary);
-    font-size: 12.5px;
+    font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .text-button {
     flex-shrink: 0;
-    padding: 4px 6px;
-    border-radius: 6px;
-    font-size: 12px;
-    color: var(--accent-ink);
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
+    color: var(--danger-ink);
   }
 
   .text-button:hover:not(:disabled) {
@@ -138,9 +138,9 @@
   }
 
   .error {
-    margin: 10px 0 0;
-    font-size: 12px;
-    color: var(--accent-ink);
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
+    color: var(--danger-ink);
   }
 
   @media (max-width: 840px) {

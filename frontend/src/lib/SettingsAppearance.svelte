@@ -34,7 +34,7 @@
         aria-pressed={appearance.theme === t.value}
         onclick={() => setTheme(t.value)}
       >
-        <t.icon size={14} strokeWidth={1.9} aria-hidden="true" />
+        <t.icon size={16} strokeWidth={1.9} aria-hidden="true" />
         {t.label}
       </button>
     {/each}
@@ -55,7 +55,7 @@
         title={a.name}
         onclick={() => setAccent(a.color)}
       >
-        {#if selected}<Check size={14} strokeWidth={2.6} aria-hidden="true" />{/if}
+        {#if selected}<Check size={16} strokeWidth={1.9} aria-hidden="true" />{/if}
       </button>
     {/each}
   </div>
@@ -67,33 +67,33 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 36px;
+    min-height: 40px;
   }
 
   .field + .field {
-    margin-top: 10px;
+    margin-top: 8px;
   }
 
   .field-label {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .segmented {
     display: inline-flex;
-    padding: 2px;
-    border-radius: 9px;
+    padding: 4px;
+    border-radius: var(--radius-md);
     background: var(--bg-field);
   }
 
   .segment {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 7px;
-    font-size: 12.5px;
+    gap: 8px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -112,18 +112,18 @@
   .swatches {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
 
   .swatch {
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: var(--swatch);
-    color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    color: var(--on-accent);
+    box-shadow: var(--shadow-ring);
     transition: transform 0.08s ease;
   }
 
@@ -139,6 +139,23 @@
     .field {
       flex-wrap: wrap;
       gap: 8px;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .segment {
+      height: var(--tap);
+    }
+
+    /* 色見本の見た目は変えず、指で押せる範囲だけを広げる。 */
+    .swatch {
+      position: relative;
+    }
+
+    .swatch::after {
+      content: '';
+      position: absolute;
+      inset: -10px;
     }
   }
 </style>

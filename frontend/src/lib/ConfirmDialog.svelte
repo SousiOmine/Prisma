@@ -23,8 +23,8 @@
   labelledby="confirm-title"
   describedby={details.length ? 'confirm-message confirm-details' : 'confirm-message'}
 >
-  <h2 id="confirm-title">{title}</h2>
-  <p id="confirm-message">{message}</p>
+  <h2 id="confirm-title" class="dlg-title">{title}</h2>
+  <p id="confirm-message" class="dlg-text">{message}</p>
   {#if details.length}
     <ul id="confirm-details" class="details">
       {#each details as item}
@@ -32,36 +32,21 @@
       {/each}
     </ul>
   {/if}
-  <div class="actions">
-    <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
-    <button class="danger" onclick={onConfirm} disabled={busy}>{busy ? '処理中…' : confirmLabel}</button>
+  <div class="dialog-actions">
+    <button class="btn btn-ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
+    <button class="btn btn-danger" onclick={onConfirm} disabled={busy}>{busy ? '処理中…' : confirmLabel}</button>
   </div>
 </Modal>
 
 <style>
-  h2 {
-    margin: 0 0 8px;
-    font-size: 16px;
-    font-weight: 700;
-  }
-
-  p {
-    margin: 0 0 18px;
-    font-size: 13px;
-    line-height: 1.7;
-    color: var(--text-secondary);
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-  }
-
   .details {
-    margin: -6px 0 18px;
-    padding: 8px 12px 8px 26px;
-    max-height: 132px;
+    margin: 0 0 16px;
+    padding: 8px 16px 8px 24px;
+    max-height: 128px;
     overflow-y: auto;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background: var(--bg-sidebar);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     line-height: 1.6;
     color: var(--text-secondary);
     overflow-wrap: anywhere;
@@ -69,41 +54,5 @@
 
   .details li {
     white-space: normal;
-  }
-
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  button {
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .ghost {
-    color: var(--text-secondary);
-  }
-
-  .ghost:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .danger {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-
-  .danger:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-
-  button:disabled {
-    opacity: 0.55;
   }
 </style>

@@ -40,20 +40,20 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 36px;
+    min-height: 40px;
   }
 
   .field-label {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .switch {
     position: relative;
     flex-shrink: 0;
-    width: 38px;
-    height: 22px;
-    border-radius: 999px;
+    width: 40px;
+    height: 24px;
+    border-radius: var(--radius-pill);
     background: var(--border-strong);
     transition: background 0.16s ease;
   }
@@ -66,8 +66,8 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: var(--on-accent);
     box-shadow: var(--shadow-sm);
@@ -83,22 +83,31 @@
   }
 
   .hint {
-    margin: 10px 0 0;
-    font-size: 12px;
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
     line-height: 1.65;
     color: var(--text-tertiary);
   }
 
   .error {
-    margin: 10px 0 0;
-    font-size: 12px;
-    color: var(--accent-ink);
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
+    color: var(--danger-ink);
   }
 
   @media (max-width: 840px) {
     .field {
       flex-wrap: wrap;
       gap: 8px;
+    }
+  }
+
+  /* スイッチの見た目は変えず、指で押せる範囲だけを広げる。 */
+  @media (pointer: coarse) {
+    .switch::after {
+      content: '';
+      position: absolute;
+      inset: -10px;
     }
   }
 </style>

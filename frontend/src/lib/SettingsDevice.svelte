@@ -183,13 +183,13 @@
     display: flex;
     gap: 12px;
     align-items: baseline;
-    padding: 4px 0;
-    font-size: 12.5px;
+    padding: 8px 0;
+    font-size: var(--fs-xs);
   }
 
   dt {
     flex-shrink: 0;
-    width: 88px;
+    width: 128px;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -209,7 +209,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
-    gap: 6px 10px;
+    gap: 8px 8px;
     overflow: visible;
     white-space: normal;
   }
@@ -228,7 +228,7 @@
 
   .update-working {
     flex-shrink: 0;
-    font-size: 12.5px;
+    font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -236,13 +236,13 @@
 
   .update-button {
     flex-shrink: 0;
-    height: 28px;
-    padding: 0 10px;
+    height: 32px;
+    padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 500;
     white-space: nowrap;
     transition: background 0.12s ease, border-color 0.12s ease;
@@ -255,13 +255,13 @@
 
   .update-button.primary {
     border-color: transparent;
-    background: var(--accent);
+    background: var(--confirm);
     color: var(--on-accent);
     font-weight: 600;
   }
 
   .update-button.primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--confirm-hover);
   }
 
   .update-button:disabled {
@@ -274,26 +274,26 @@
 
   .update-message {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--fs-xs);
     line-height: 1.65;
     color: var(--text-secondary);
   }
 
   .update-message.error {
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 
   .update-progress {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-top: 8px;
   }
 
   .update-track {
     flex: 1;
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-field);
     overflow: hidden;
   }
@@ -301,26 +301,26 @@
   .update-fill {
     display: block;
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--text-secondary);
     transition: width 0.2s ease;
   }
 
   .update-percent {
-    min-width: 34px;
-    font-size: 11.5px;
+    min-width: 32px;
+    font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
     text-align: right;
   }
 
   .update-notes {
-    margin-top: 10px;
+    margin-top: 8px;
   }
 
   .update-notes h4 {
-    margin: 0 0 6px;
-    font-size: 11.5px;
+    margin: 0 0 8px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--text-tertiary);
@@ -328,13 +328,13 @@
 
   .update-notes p {
     margin: 0;
-    max-height: 120px;
+    max-height: 128px;
     overflow-y: auto;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--bg-plain);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     line-height: 1.7;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -344,7 +344,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: 20px;
+    margin-top: 24px;
     padding-top: 16px;
     border-top: 1px solid var(--border);
   }
@@ -354,24 +354,31 @@
   }
 
   .hint {
-    margin: 10px 0 0;
-    font-size: 12px;
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
     line-height: 1.65;
     color: var(--text-tertiary);
   }
 
   .quit-button {
     flex-shrink: 0;
-    height: 30px;
+    height: 32px;
     padding: 0 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    font-size: 12.5px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
   }
 
   .quit-button:hover {
     background: var(--bg-hover);
     color: var(--text);
+  }
+
+  @media (pointer: coarse) {
+    .update-button,
+    .quit-button {
+      height: var(--tap);
+    }
   }
 </style>

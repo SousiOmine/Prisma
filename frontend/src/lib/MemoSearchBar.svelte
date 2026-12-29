@@ -122,13 +122,13 @@
   .memo-search {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
     flex: 0 1 300px;
     min-width: 0;
     height: 32px;
     margin-left: auto;
-    padding: 0 4px 0 10px;
-    border-radius: 9px;
+    padding: 0 8px 0 8px;
+    border-radius: var(--radius-md);
     background: var(--bg-field);
     color: var(--text-tertiary);
     transition: background 0.12s ease, box-shadow 0.12s ease;
@@ -145,14 +145,14 @@
     border: none;
     outline: none;
     background: transparent;
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .memo-search-count {
     flex-shrink: 0;
-    padding: 0 4px;
-    font-size: 12px;
+    padding: 0 8px;
+    font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
     white-space: nowrap;
@@ -165,16 +165,16 @@
     flex-shrink: 0;
     width: 24px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--text-secondary);
     transition: background 0.12s ease, color 0.12s ease;
   }
 
   .memo-search-open {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     margin-left: auto;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
   }
 
   .memo-search-btn:hover:not(:disabled),
@@ -191,6 +191,18 @@
     .memo-search {
       flex-basis: auto;
       flex-grow: 1;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .memo-search {
+      height: var(--tap);
+    }
+
+    .memo-search-btn,
+    .memo-search-open {
+      width: var(--tap);
+      height: var(--tap);
     }
   }
 </style>

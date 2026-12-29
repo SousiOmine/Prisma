@@ -66,13 +66,13 @@
 >
   {#snippet headActions()}
     <button class="list-new-btn" title="新しいメモ (Ctrl+N)" aria-label="新しいメモ" onclick={onNew}>
-      <Plus size={18} strokeWidth={2.4} />
+      <Plus size={16} strokeWidth={1.9} />
     </button>
   {/snippet}
 
   {#snippet toolbar()}
     <div class="list-search">
-      <Search size={15} aria-hidden="true" />
+      <Search size={16} aria-hidden="true" />
       <input
         type="text"
         placeholder="検索"
@@ -82,7 +82,7 @@
       />
       {#if query}
         <button class="list-search-clear" aria-label="検索をクリア" onclick={() => onQuery('')}>
-          <X size={14} />
+          <X size={16} />
         </button>
       {/if}
     </div>
@@ -106,7 +106,7 @@
   {:else}
     {#if !loading}
       <div class="list-empty">
-        <span class="list-empty-icon"><FileText size={22} strokeWidth={1.6} /></span>
+        <span class="list-empty-icon"><FileText size={20} strokeWidth={1.9} /></span>
         <p>{emptyMessage}</p>
         {#if !query.trim()}
           <p class="list-empty-hint">「＋」から新しいメモを作成できます</p>
@@ -117,7 +117,7 @@
 
   {#snippet fab()}
     <button class="list-new-fab" title="新しいメモ" aria-label="新しいメモ" onclick={onNew}>
-      <Plus size={26} strokeWidth={2.4} />
+      <Plus size={24} strokeWidth={1.9} />
     </button>
   {/snippet}
 </ListPane>

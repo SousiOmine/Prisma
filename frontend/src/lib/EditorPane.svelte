@@ -376,7 +376,7 @@
   }
 
   .meta-save.error {
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 
   /* display: none にするとファイル選択を開けない環境があるため、見えない位置に置く。 */
@@ -384,7 +384,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
-    margin: -1px;
+    margin: -4px;
     padding: 0;
     border: 0;
     overflow: hidden;

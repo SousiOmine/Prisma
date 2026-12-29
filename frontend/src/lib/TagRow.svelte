@@ -36,7 +36,7 @@
         title="タグを外す"
         onclick={() => tagState.remove(tag)}
       >
-        <X size={12} strokeWidth={2.4} />
+        <X size={16} strokeWidth={1.9} />
       </button>
     </span>
   {/each}
@@ -94,17 +94,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px 10px;
-    min-height: 22px;
-    margin: -2px 0 12px;
-    font-size: 12.5px;
+    gap: 4px 8px;
+    min-height: 24px;
+    margin: -4px 0 12px;
+    font-size: var(--fs-xs);
     line-height: 1.5;
   }
 
   .tag-chip {
     display: inline-flex;
     align-items: center;
-    gap: 1px;
+    gap: 4px;
     min-width: 0;
     color: var(--text-secondary);
   }
@@ -117,11 +117,11 @@
     display: grid;
     flex-shrink: 0;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     color: var(--text-tertiary);
-    opacity: 0.55;
+    opacity: 0.8;
     transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
   }
 
@@ -152,8 +152,8 @@
   }
 
   .tag-input {
-    width: 150px;
-    height: 22px;
+    width: 152px;
+    height: 24px;
     padding: 0;
     border: none;
     border-bottom: 1px solid var(--border-strong);
@@ -165,7 +165,7 @@
 
   .tag-input::placeholder {
     color: var(--text-tertiary);
-    opacity: 0.8;
+    opacity: 1;
   }
 
   .tag-suggest {
@@ -173,13 +173,13 @@
     top: calc(100% + 4px);
     left: 0;
     z-index: 30;
-    min-width: 170px;
+    min-width: 168px;
     max-width: 100%;
-    max-height: 220px;
+    max-height: 224px;
     overflow-y: auto;
-    padding: 4px;
+    padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background: var(--bg);
     box-shadow: var(--shadow-md);
     animation: menu-in 0.15s var(--ease-out);
@@ -188,9 +188,9 @@
   .tag-suggest-item {
     display: block;
     width: 100%;
-    padding: 6px 9px;
-    border-radius: 7px;
-    font-size: 12.5px;
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text);
     text-align: left;
     overflow-wrap: anywhere;
@@ -201,19 +201,30 @@
     background: var(--bg-hover);
   }
 
+  /* タッチ操作では × と「タグを追加」を指で押せる大きさにする。 */
   @media (pointer: coarse) {
     .tag-remove {
-      width: 26px;
-      height: 26px;
-      opacity: 0.8;
+      position: relative;
+      width: 32px;
+      height: 32px;
+    }
+
+    .tag-remove::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
     }
 
     .tag-add {
-      padding: 7px 0;
+      padding: 12px 0;
     }
 
     .tag-input {
-      height: 28px;
+      height: 32px;
+    }
+
+    .tag-suggest-item {
+      min-height: var(--tap);
     }
   }
 </style>

@@ -52,22 +52,22 @@
   labelledby="library-dialog-title"
   zIndex={60}
   width="min(440px, 100%)"
-  padding="24px 24px 22px"
+  padding="24px 24px 16px"
 >
   <button class="close" aria-label="閉じる" onclick={onClose} disabled={busy}>
     <X size={16} />
   </button>
 
-  <h2 id="library-dialog-title">ライブラリを追加</h2>
-  <p class="caption">ライブラリは、メモを保存するフォルダです。複数登録できます。</p>
+  <h2 id="library-dialog-title" class="dlg-title">ライブラリを追加</h2>
+  <p class="dlg-text">ライブラリは、メモを保存するフォルダです。複数登録できます。</p>
 
   <section class="block">
     <h3>既存のフォルダから</h3>
     <p class="desc">
       Prismaのライブラリが入ったフォルダ、または新しくライブラリにするフォルダを選びます。{#if android}最初に「すべてのファイルへのアクセス」を許可します。{/if}
     </p>
-    <button class="outline" onclick={openExisting} disabled={busy}>
-      <FolderOpen size={16} /> フォルダを開く…
+    <button class="btn btn-outline" onclick={openExisting} disabled={busy}>
+      <FolderOpen size={16} strokeWidth={1.9} /> フォルダを開く…
     </button>
   </section>
 
@@ -78,8 +78,8 @@
     <p class="desc">書類フォルダの Prisma の中にフォルダを作ります。</p>
     <div class="row">
       <input bind:value={name} placeholder="ライブラリ名" aria-label="ライブラリ名" disabled={busy} autocomplete="off" />
-      <button class="primary" type="submit" disabled={busy || !name.trim()}>
-        <Plus size={15} /> 作成
+      <button class="btn btn-primary" type="submit" disabled={busy || !name.trim()}>
+        <Plus size={16} strokeWidth={1.9} /> 作成
       </button>
     </div>
     <p class="hint" title={`${defaultParent}/${name.trim() || '…'}`}>{defaultParent}/{name.trim() || '…'}</p>
@@ -93,12 +93,12 @@
 <style>
   .close {
     position: absolute;
-    top: 14px;
-    right: 14px;
+    top: 12px;
+    right: 12px;
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     color: var(--text-tertiary);
   }
@@ -109,58 +109,31 @@
   }
 
   h2 {
-    margin: 0 0 6px;
-    font-size: 18px;
+    margin: 0 0 8px;
+    font-size: var(--fs-lg);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
 
-  .caption {
-    margin: 0 0 18px;
-    font-size: 12.5px;
-    color: var(--text-secondary);
-  }
-
   h3 {
-    margin: 0 0 4px;
-    font-size: 13px;
+    margin: 0 0 8px;
+    font-size: var(--fs-sm);
     font-weight: 600;
   }
 
   .desc {
-    margin: 0 0 10px;
-    font-size: 12px;
+    margin: 0 0 8px;
+    font-size: var(--fs-xs);
     line-height: 1.6;
     color: var(--text-secondary);
-  }
-
-  .outline {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 14px;
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 500;
-    transition: background 0.12s ease;
-  }
-
-  .outline:hover:not(:disabled) {
-    background: var(--bg-plain);
-  }
-
-  .outline:disabled {
-    opacity: 0.5;
   }
 
   .or {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin: 16px 0;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
@@ -180,11 +153,11 @@
   input {
     flex: 1;
     min-width: 0;
-    height: 36px;
-    padding: 0 11px;
+    height: 40px;
+    padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    font-size: 13.5px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-sm);
     outline: none;
   }
 
@@ -193,40 +166,29 @@
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
-  .primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 36px;
-    padding: 0 14px;
-    border-radius: 9px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-
-  .primary:disabled {
-    opacity: 0.5;
-  }
-
   .hint {
     overflow: hidden;
-    margin: 6px 0 0;
-    font-size: 11px;
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .error {
-    margin: 14px 0 0;
-    font-size: 12.5px;
-    color: var(--accent-ink);
+    margin: 16px 0 0;
+    font-size: var(--fs-xs);
+    color: var(--danger-ink);
+  }
+
+  @media (pointer: coarse) {
+    .close {
+      width: var(--tap);
+      height: var(--tap);
+    }
+
+    input {
+      height: var(--tap);
+    }
   }
 </style>

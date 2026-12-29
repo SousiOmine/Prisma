@@ -233,10 +233,10 @@
           aria-current={category === c.id ? 'page' : undefined}
           onclick={() => selectCategory(c.id)}
         >
-          <c.icon size={16} strokeWidth={1.8} aria-hidden="true" />
+          <c.icon size={16} strokeWidth={1.9} aria-hidden="true" />
           <span class="nav-label">{c.label}</span>
           {#if compact}
-            <span class="chevron"><ChevronRight size={15} strokeWidth={1.8} aria-hidden="true" /></span>
+            <span class="chevron"><ChevronRight size={16} strokeWidth={1.9} aria-hidden="true" /></span>
           {/if}
         </button>
       {/each}
@@ -255,7 +255,7 @@
         <div class="panel-head">
           {#if compact}
             <button class="back" aria-label="カテゴリに戻る" onclick={() => (detailOpen = false)}>
-              <ArrowLeft size={17} strokeWidth={2} />
+              <ArrowLeft size={16} strokeWidth={1.9} />
             </button>
           {/if}
           <h3>{activeCategory.label}</h3>
@@ -315,72 +315,63 @@
     z-index: 2;
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     color: var(--text-tertiary);
   }
-
   .close:hover {
     background: var(--bg-hover);
     color: var(--text);
   }
-
   .side {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 20px 10px 12px;
+    padding: 24px 8px 12px;
     overflow-y: auto;
     background: var(--bg-sidebar);
     border-right: 1px solid var(--border);
   }
-
   h2 {
-    margin: 2px 10px 14px;
-    font-size: 17px;
+    margin: 4px 8px 16px;
+    font-size: var(--fs-md);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
-
   nav {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
-
   .nav-item {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     width: 100%;
-    padding: 8px 10px;
-    border-radius: 8px;
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     text-align: left;
     white-space: nowrap;
     transition: background 0.12s ease, color 0.12s ease;
   }
-
   .nav-item:hover {
     background: var(--bg-hover);
     color: var(--text);
   }
-
   .nav-item.selected {
     background: var(--bg-active);
     color: var(--accent-ink);
     font-weight: 600;
   }
-
   .nav-label {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
   .chevron {
     display: grid;
     place-items: center;
@@ -388,76 +379,64 @@
     margin-left: auto;
     opacity: 0.55;
   }
-
   .panel {
     min-width: 0;
     min-height: 0;
-    padding: 22px 26px 24px;
+    padding: 24px 24px 24px;
     overflow-y: auto;
     background: var(--bg);
     scroll-behavior: smooth;
   }
-
   .panel-inner {
     animation: panel-in 0.18s var(--ease-out);
   }
-
   .panel-head {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 28px;
+    gap: 8px;
+    min-height: 32px;
     margin-bottom: 16px;
-    padding-right: 28px;
+    padding-right: 32px;
   }
-
   .panel-head h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--fs-md);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
-
   .back {
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    margin-left: -6px;
-    border-radius: 8px;
+    width: 32px;
+    height: 32px;
+    margin-left: -8px;
+    border-radius: var(--radius-sm);
     color: var(--text-secondary);
   }
-
   .back:hover {
     background: var(--bg-hover);
     color: var(--text);
   }
-
   /* 狭い画面ではカテゴリ一覧と内容を1ペインずつで切り替える。 */
   .side.compact {
-    padding: 20px 12px 14px;
+    padding: 24px 12px 16px;
     border-right: 0;
   }
-
   .side.compact .nav-item {
-    padding: 11px 12px;
-    border-radius: 10px;
-    font-size: 14px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-sm);
   }
-
   .side.hidden-detail {
     display: none;
   }
-
   .panel.compact {
-    padding: 20px 18px 22px;
+    padding: 24px 16px 24px;
   }
-
   .panel.hidden-compact {
     display: none;
   }
-
   @keyframes panel-in {
     from {
       opacity: 0;
@@ -466,6 +445,16 @@
     to {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+  @media (pointer: coarse) {
+    .close,
+    .back {
+      width: var(--tap);
+      height: var(--tap);
+    }
+    .nav-item {
+      min-height: var(--tap);
     }
   }
 </style>

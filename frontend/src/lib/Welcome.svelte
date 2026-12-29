@@ -95,28 +95,28 @@
     width: 56px;
     height: 56px;
     margin: 0 auto 14px;
-    border-radius: 14px;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-ring), var(--shadow-sm);
   }
 
   h1 {
     margin: 0;
-    font-size: 30px;
+    font-size: var(--fs-2xl);
     font-weight: 700;
     letter-spacing: -0.02em;
   }
 
   .lead {
-    margin: 6px 0 30px;
-    font-size: 14px;
+    margin: 8px 0 32px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
   }
 
   .field-label {
     display: block;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     text-align: left;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-secondary);
   }
@@ -132,9 +132,9 @@
     height: 40px;
     padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background: var(--bg);
-    font-size: 14px;
+    font-size: var(--fs-sm);
     outline: none;
   }
 
@@ -145,18 +145,18 @@
 
   .primary {
     height: 40px;
-    padding: 0 20px;
-    border-radius: 10px;
-    background: var(--accent);
+    padding: 0 24px;
+    border-radius: var(--radius-md);
+    background: var(--confirm);
     color: var(--on-accent);
-    font-size: 14px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     white-space: nowrap;
     transition: background 0.12s ease;
   }
 
   .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--confirm-hover);
   }
 
   .primary:disabled {
@@ -166,7 +166,7 @@
   .hint {
     overflow: hidden;
     margin: 8px 0 0;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
     text-align: left;
     text-overflow: ellipsis;
@@ -176,9 +176,9 @@
   .divider {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 22px 0 14px;
-    font-size: 11.5px;
+    gap: 8px;
+    margin: 24px 0 16px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
@@ -194,9 +194,9 @@
     width: 100%;
     height: 40px;
     border: 1px solid var(--border-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background: var(--bg);
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     font-weight: 500;
     color: var(--text);
     text-align: center;
@@ -208,14 +208,22 @@
   }
 
   .android-note {
-    margin: 10px 0 0;
-    font-size: 11.5px;
+    margin: 8px 0 0;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
   .error {
     margin: 12px 0 0;
-    font-size: 12.5px;
-    color: var(--accent-ink);
+    font-size: var(--fs-xs);
+    color: var(--danger-ink);
+  }
+
+  @media (pointer: coarse) {
+    input,
+    .primary,
+    .secondary {
+      height: var(--tap);
+    }
   }
 </style>

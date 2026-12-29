@@ -352,11 +352,11 @@
     display: grid;
     place-items: center;
     height: 100%;
-    font-size: 13px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
   .boot.error {
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 </style>

@@ -51,20 +51,20 @@
   .sidebar-foot {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 10px 12px 14px;
+    gap: 4px;
+    padding: 8px 12px 16px;
     border-top: 1px solid var(--border);
   }
 
   .add-library {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
     height: 32px;
-    padding: 0 10px;
-    border-radius: 8px;
-    font-size: 13px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
   }

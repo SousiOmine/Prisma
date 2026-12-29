@@ -33,7 +33,7 @@
         textValue={item.label}
         onSelect={item.onSelect}
       >
-        <Icon size={15} strokeWidth={1.9} aria-hidden="true" />
+        <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
         <span>{item.label}</span>
       </ContextMenu.Item>
     {/each}

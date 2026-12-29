@@ -52,7 +52,7 @@
   >
     <LibraryBig size={16} strokeWidth={1.9} aria-hidden="true" />
     <span class="lib-trigger-name">{activeLibName}</span>
-    <ChevronDown size={15} strokeWidth={2.1} aria-hidden="true" />
+    <ChevronDown size={16} strokeWidth={1.9} aria-hidden="true" />
   </button>
   {#if open}
     <div class="lib-menu" id="library-picker-list">
@@ -69,7 +69,7 @@
             <span class="lib-menu-name">{lib.name}</span>
             {#if lib.missing}<span class="lib-menu-missing">フォルダが見つかりません</span>{/if}
             {#if lib.id === activeLibraryId}
-              <Check size={15} strokeWidth={2.4} aria-hidden="true" />
+              <Check size={16} strokeWidth={1.9} aria-hidden="true" />
             {/if}
           </button>
           <button
@@ -81,7 +81,7 @@
               onRemove(lib);
             }}
           >
-            <X size={14} />
+            <X size={16} />
           </button>
         </div>
       {/each}
@@ -92,19 +92,19 @@
 <style>
   .lib-picker {
     position: relative;
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
 
   .lib-trigger {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
     height: 32px;
-    padding: 0 8px 0 10px;
-    border-radius: 8px;
+    padding: 0 8px 0 8px;
+    border-radius: var(--radius-sm);
     color: var(--text);
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     font-weight: 400;
     transition: background 0.12s ease, transform 0.1s ease;
   }
@@ -139,9 +139,9 @@
     z-index: 40;
     max-height: min(320px, 60vh);
     overflow-y: auto;
-    padding: 5px;
+    padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     background: var(--bg-sidebar);
     box-shadow: var(--shadow-md);
     transform-origin: bottom center;
@@ -162,7 +162,7 @@
   .lib-menu-row {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
   }
 
   .lib-menu-item {
@@ -171,9 +171,9 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 7px 9px;
-    border-radius: 8px;
-    font-size: 13px;
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     text-align: left;
   }
 
@@ -200,7 +200,7 @@
 
   .lib-menu-missing {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 400;
     color: var(--text-tertiary);
   }
@@ -209,11 +209,11 @@
     display: grid;
     flex-shrink: 0;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
     color: var(--text-tertiary);
-    opacity: 0.6;
+    opacity: 0.8;
     transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
   }
 
@@ -221,6 +221,22 @@
   .lib-menu-remove:focus-visible {
     opacity: 1;
     background: var(--bg-hover);
-    color: var(--accent-ink);
+    color: var(--danger-ink);
+  }
+
+  /* タッチ操作では、行と削除ボタンを指で押せる大きさにする。 */
+  @media (pointer: coarse) {
+    .lib-trigger {
+      height: var(--tap);
+    }
+
+    .lib-menu-item {
+      min-height: var(--tap);
+    }
+
+    .lib-menu-remove {
+      width: var(--tap);
+      height: var(--tap);
+    }
   }
 </style>

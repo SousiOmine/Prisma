@@ -24,7 +24,7 @@
         disabled={item.disabled}
         onclick={item.run}
       >
-        <Icon size={17} />
+        <Icon size={16} />
       </button>
     {/if}
   {/each}
@@ -37,8 +37,8 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 1px;
-    padding: 6px 14px;
+    gap: 4px;
+    padding: 8px 16px;
     border-top: 1px solid var(--border);
     background: var(--bg);
   }
@@ -46,9 +46,9 @@
   .tool-btn {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
     color: var(--text-secondary);
     transition: background 0.1s ease, color 0.1s ease, transform 0.1s ease;
   }
@@ -73,8 +73,8 @@
 
   .tool-sep {
     width: 1px;
-    height: 18px;
-    margin: 0 5px;
+    height: 16px;
+    margin: 0 8px;
     background: var(--border);
   }
 
@@ -83,8 +83,8 @@
     .toolbar {
       display: grid;
       grid-template-columns: repeat(9, minmax(0, 1fr));
-      gap: 2px;
-      padding: 6px 4px;
+      gap: 4px;
+      padding: 8px 8px;
     }
 
     .tool-sep {
@@ -96,12 +96,39 @@
       width: 100%;
       max-width: 44px;
       height: 40px;
-      border-radius: 11px;
+      border-radius: var(--radius-md);
+    }
+
+    .tool-btn :global(svg) {
+      width: 24px;
+      height: 24px;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .tool-btn {
+      width: var(--tap);
+      height: var(--tap);
     }
 
     .tool-btn :global(svg) {
       width: 20px;
       height: 20px;
+    }
+  }
+
+  /* 狭い画面のタッチ操作では 8 列 × 3 段にして、1 つのボタンを 44px 以上にする。 */
+  @media (max-width: 840px) and (pointer: coarse) {
+    .toolbar {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 0;
+    }
+
+    .tool-btn {
+      justify-self: center;
+      width: 100%;
+      max-width: var(--tap);
+      height: var(--tap);
     }
   }
 </style>

@@ -22,8 +22,8 @@
 </script>
 
 <Modal {busy} onClose={onCancel} labelledby="move-title" describedby="move-message">
-  <h2 id="move-title">別のノートブックに移動</h2>
-  <p id="move-message">「{memoTitle || '無題'}」の移動先を選んでください。</p>
+  <h2 id="move-title" class="dlg-title">別のノートブックに移動</h2>
+  <p id="move-message" class="dlg-text">「{memoTitle || '無題'}」の移動先を選んでください。</p>
 
   <div class="destinations" role="listbox" aria-label="移動先のノートブック">
     <button
@@ -39,7 +39,7 @@
       {#if currentNotebookId === ''}
         <span class="current">現在</span>
       {:else if selected === ''}
-        <Check size={15} aria-hidden="true" />
+        <Check size={16} strokeWidth={1.9} aria-hidden="true" />
       {/if}
     </button>
 
@@ -58,7 +58,7 @@
         {#if currentNotebookId === nb.id}
           <span class="current">現在</span>
         {:else if selected === nb.id}
-          <Check size={15} aria-hidden="true" />
+          <Check size={16} strokeWidth={1.9} aria-hidden="true" />
         {/if}
       </button>
     {/each}
@@ -68,35 +68,22 @@
     <p class="no-destination">移動先のノートブックはまだありません。</p>
   {/if}
 
-  <div class="actions">
-    <button class="ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
-    <button class="primary" onclick={submit} disabled={selected === null || busy}>
+  <div class="dialog-actions">
+    <button class="btn btn-ghost" onclick={onCancel} disabled={busy}>キャンセル</button>
+    <button class="btn btn-primary" onclick={submit} disabled={selected === null || busy}>
       {busy ? '移動中…' : '移動'}
     </button>
   </div>
 </Modal>
 
 <style>
-  h2 {
-    margin: 0 0 8px;
-    font-size: 16px;
-    font-weight: 700;
-  }
-
-  p {
-    margin: 0 0 14px;
-    font-size: 13px;
-    line-height: 1.7;
-    color: var(--text-secondary);
-  }
-
   .destinations {
-    max-height: min(330px, 48vh);
+    max-height: min(328px, 48vh);
     margin-bottom: 16px;
     overflow-y: auto;
-    padding: 4px;
+    padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     background: var(--bg-plain);
   }
 
@@ -105,15 +92,15 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 34px;
-    padding: 0 9px;
-    border-radius: 8px;
-    font-size: 13px;
+    min-height: 40px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .destination.indented {
-    padding-left: calc(9px + var(--depth, 0) * 16px);
+    padding-left: calc(8px + var(--depth, 0) * 16px);
   }
 
   .destination:hover:not(:disabled) {
@@ -142,49 +129,19 @@
   }
 
   .current {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
   .no-destination {
-    margin: -6px 0 14px;
-    font-size: 12px;
+    margin: 0 0 16px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
   }
 
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  .actions button {
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .ghost {
-    color: var(--text-secondary);
-  }
-
-  .ghost:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .primary {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-
-  .actions button:disabled {
-    opacity: 0.55;
+  @media (pointer: coarse) {
+    .destination {
+      min-height: var(--tap);
+    }
   }
 </style>

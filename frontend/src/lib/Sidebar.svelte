@@ -173,7 +173,7 @@
           onCloseNav?.();
         }}
       >
-        <X size={17} />
+        <X size={16} />
       </button>
     </div>
   {/if}
@@ -227,14 +227,14 @@
   .sidebar-top {
     display: flex;
     justify-content: flex-end;
-    padding: 10px 10px 0;
+    padding: 8px 8px 0;
   }
 
   .nav-close {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     color: var(--text-tertiary);
     transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
@@ -255,12 +255,19 @@
     overflow-y: auto;
     scroll-behavior: smooth;
     overscroll-behavior: contain;
-    padding: 12px 10px 16px;
+    padding: 12px 8px 16px;
   }
 
   .lib-warning {
-    margin: 8px 10px 6px;
-    font-size: 12px;
+    margin: 8px 8px 8px;
+    font-size: var(--fs-xs);
     color: var(--text-tertiary);
+  }
+
+  @media (pointer: coarse) {
+    .nav-close {
+      width: var(--tap);
+      height: var(--tap);
+    }
   }
 </style>

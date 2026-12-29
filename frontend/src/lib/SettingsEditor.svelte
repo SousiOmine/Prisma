@@ -32,24 +32,24 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 36px;
+    min-height: 40px;
   }
 
   .field-label {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
   }
 
   .select {
     min-width: 0;
-    max-width: 240px;
-    height: 30px;
+    max-width: 328px;
+    height: 32px;
     padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--bg-field);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     text-overflow: ellipsis;
   }
 

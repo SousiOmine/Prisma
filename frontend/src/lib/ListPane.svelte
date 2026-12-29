@@ -49,7 +49,7 @@
         title="ライブラリとノートブック"
         onclick={onMenu}
       >
-        <PanelLeft size={17} />
+        <PanelLeft size={16} />
       </button>
     {/if}
     <div class="list-head-text">

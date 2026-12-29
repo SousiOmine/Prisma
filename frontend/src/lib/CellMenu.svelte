@@ -35,11 +35,11 @@
   .cell-menu {
     position: fixed;
     z-index: 85;
-    min-width: 184px;
+    min-width: 200px;
     animation: menu-in 0.15s var(--ease-out);
-    padding: 5px;
+    padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     background: var(--bg);
     box-shadow: var(--shadow-md);
   }
@@ -48,9 +48,9 @@
     display: flex;
     align-items: center;
     width: 100%;
-    padding: 7px 9px;
-    border-radius: 8px;
-    font-size: 13px;
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-sm);
     color: var(--text);
     text-align: left;
     transition: background 0.1s ease;
@@ -61,13 +61,19 @@
   }
 
   .cell-menu-item.danger {
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 
   .cell-menu-sep {
     display: block;
     height: 1px;
-    margin: 4px 7px;
+    margin: 8px 8px;
     background: var(--border);
+  }
+
+  @media (pointer: coarse) {
+    .cell-menu-item {
+      min-height: var(--tap);
+    }
   }
 </style>

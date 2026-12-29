@@ -52,7 +52,7 @@
 >
   {#snippet headActions()}
     <button class="list-empty-btn" title="ごみ箱を空にする" onclick={onEmpty}>
-      <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+      <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
       <span>空にする</span>
     </button>
   {/snippet}
@@ -68,14 +68,14 @@
       onSelect={() => onSelect(e.name)}
     >
       <span class="list-row-origin">
-        <FolderInput size={12} strokeWidth={1.8} aria-hidden="true" />
+        <FolderInput size={16} strokeWidth={1.9} aria-hidden="true" />
         <span>{originText(e)}</span>
       </span>
     </ListRow>
   {:else}
     {#if !loading}
       <div class="list-empty">
-        <span class="list-empty-icon"><Trash2 size={22} strokeWidth={1.6} /></span>
+        <span class="list-empty-icon"><Trash2 size={20} strokeWidth={1.9} /></span>
         <p>ごみ箱は空です</p>
       </div>
     {/if}

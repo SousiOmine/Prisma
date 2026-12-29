@@ -68,10 +68,10 @@
 
   <footer class="trash-actions">
     <button class="danger-btn" onclick={onDelete} disabled={busy}>
-      <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" /> 完全に削除
+      <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" /> 完全に削除
     </button>
     <button class="restore-btn" onclick={onRestore} disabled={busy}>
-      <RotateCcw size={15} strokeWidth={2} aria-hidden="true" /> {busy ? '処理中…' : '元に戻す'}
+      <RotateCcw size={16} strokeWidth={1.9} aria-hidden="true" /> {busy ? '処理中…' : '元に戻す'}
     </button>
   </footer>
 </main>
@@ -112,11 +112,11 @@
   .trash-actions button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 9px;
-    font-size: 13px;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-sm);
     font-weight: 600;
     transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
   }
@@ -131,16 +131,16 @@
 
   .danger-btn:hover:not(:disabled) {
     background: var(--bg-hover);
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 
   .restore-btn {
-    background: var(--accent);
+    background: var(--confirm);
     color: var(--on-accent);
   }
 
   .restore-btn:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--confirm-hover);
   }
 
   @media (max-width: 840px) {
@@ -151,6 +151,12 @@
     .trash-actions button {
       flex: 1;
       justify-content: center;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .trash-actions button {
+      height: var(--tap);
     }
   }
 </style>

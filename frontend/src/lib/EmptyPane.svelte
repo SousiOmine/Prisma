@@ -31,14 +31,14 @@
   }
 
   .empty-title {
-    margin: 0 0 6px;
-    font-size: 15px;
+    margin: 0 0 8px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-secondary);
   }
 
   .empty-hint {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--fs-xs);
   }
 </style>

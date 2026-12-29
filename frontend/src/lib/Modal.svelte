@@ -288,7 +288,9 @@
     z-index: 70;
     display: grid;
     place-items: center;
-    padding: 24px;
+    /* position: fixed は #app のセーフエリア余白の外に出るため、ここでも同じ余白を確保する。 */
+    padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right))
+      calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
     background: var(--overlay);
   }
 
@@ -296,8 +298,8 @@
     animation: dialog-in 0.22s var(--ease-out);
     position: relative;
     width: min(400px, 100%);
-    padding: 22px 22px 18px;
-    border-radius: 18px;
+    padding: 24px 24px 16px;
+    border-radius: var(--radius-xl);
     background: var(--bg);
     box-shadow: var(--shadow-md);
   }
@@ -308,7 +310,8 @@
 
   @media (max-width: 840px) {
     .overlay.narrow-padding {
-      padding: 14px;
+      padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right))
+        calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
     }
   }
 </style>

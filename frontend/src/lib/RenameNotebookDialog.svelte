@@ -39,7 +39,7 @@
 
 <Modal {busy} onClose={onClose} labelledby="rename-notebook-title">
   <form onsubmit={submit}>
-    <h2 id="rename-notebook-title">ノートブックの名前を変更</h2>
+    <h2 id="rename-notebook-title" class="dlg-title">ノートブックの名前を変更</h2>
     <label class="field">
       <span>名前</span>
       <input
@@ -53,9 +53,9 @@
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
-    <div class="actions">
-      <button type="button" class="ghost" onclick={onClose} disabled={busy}>キャンセル</button>
-      <button type="submit" class="primary" disabled={busy || !name.trim() || name.trim() === currentName.trim()}>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" onclick={onClose} disabled={busy}>キャンセル</button>
+      <button type="submit" class="btn btn-primary" disabled={busy || !name.trim() || name.trim() === currentName.trim()}>
         {busy ? '変更中…' : '変更'}
       </button>
     </div>
@@ -63,35 +63,29 @@
 </Modal>
 
 <style>
-  h2 {
-    margin: 0 0 14px;
-    font-size: 16px;
-    font-weight: 700;
-  }
-
   .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-bottom: 14px;
-    font-size: 12px;
+    gap: 8px;
+    margin-bottom: 16px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
   }
 
   input {
-    height: 38px;
-    padding: 0 11px;
+    height: 40px;
+    padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 9px;
+    border-radius: var(--radius-md);
     background: var(--bg);
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-sm);
     outline: none;
   }
 
   input:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1.5px var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
   }
 
   input:disabled {
@@ -99,45 +93,15 @@
   }
 
   .error {
-    margin: 0 0 12px;
-    font-size: 12px;
+    margin: 0 0 16px;
+    font-size: var(--fs-xs);
     line-height: 1.6;
-    color: var(--accent-ink);
+    color: var(--danger-ink);
   }
 
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  button {
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .ghost {
-    color: var(--text-secondary);
-  }
-
-  .ghost:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-
-  .primary {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-
-  button:disabled {
-    opacity: 0.55;
+  @media (pointer: coarse) {
+    input {
+      height: var(--tap);
+    }
   }
 </style>

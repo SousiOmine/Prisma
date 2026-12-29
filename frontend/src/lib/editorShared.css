@@ -5,9 +5,9 @@
 .ed-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 46px;
-  padding: 0 18px 0 28px;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px 0 32px;
   flex-shrink: 0;
 }
 
@@ -17,7 +17,7 @@
   flex-shrink: 0;
   width: 32px;
   height: 32px;
-  margin-left: -10px;
+  margin-left: -8px;
   border-radius: 50%;
   color: var(--text-secondary);
   transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
@@ -35,9 +35,9 @@
 .ed-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
 }
@@ -64,13 +64,13 @@
 .title-input {
   display: block;
   width: 100%;
-  margin: 0 0 4px;
-  padding: 4px 0 8px;
+  margin: 0 0 8px;
+  padding: 8px 0 8px;
   border: none;
   outline: none;
   background: transparent;
   font-family: inherit;
-  font-size: 28px;
+  font-size: var(--fs-2xl);
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.02em;
@@ -79,13 +79,13 @@
 
 .title-input::placeholder {
   color: var(--text-tertiary);
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .title-text {
-  margin: 0 0 4px;
-  padding: 4px 0 8px;
-  font-size: 28px;
+  margin: 0 0 8px;
+  padding: 8px 0 8px;
+  font-size: var(--fs-2xl);
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.02em;
@@ -98,21 +98,21 @@
 }
 
 .editor-content {
-  padding-top: 2px;
+  padding-top: 4px;
 }
 
 @media (max-width: 840px) {
   .ed-head {
-    height: 42px;
-    padding: 0 10px;
+    height: 40px;
+    padding: 0 8px;
   }
 
   .ed-inner {
-    padding: 4px 16px 32px;
+    padding: 8px 16px 32px;
   }
 
   .title-input,
   .title-text {
-    font-size: 24px;
+    font-size: var(--fs-xl);
   }
 }
