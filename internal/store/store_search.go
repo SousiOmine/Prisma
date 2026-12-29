@@ -75,64 +75,21 @@ func (s *Store) SearchWithTag(query, tag string, limit int) ([]SearchHit, error)
 	if len(terms) == 0 {
 		return []SearchHit{}, nil
 	}
-	rows, err := s.db.Query(`SELECT id, notebook_id, title, body_text, tags, created_at, updated_at FROM memo ORDER BY updated_at DESC`)
+	rows, err := s.db.Query(searchQuery)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	type scored struct {
-		hit   SearchHit
-		score int
-	}
-	var matches []scored
+	var matches []scoredHit
 	for rows.Next() {
-		var id, notebookID, title, body, tags, created, updated string
-		if err := rows.Scan(&id, &notebookID, &title, &body, &tags, &created, &updated); err != nil {
+		var row searchRow
+		if err := rows.Scan(&row.id, &row.notebookID, &row.title, &row.body, &row.tags, &row.created, &row.updated); err != nil {
 			return nil, err
 		}
-		nt := Normalize(title)
-		nb := Normalize(body)
-		hay := nt + "\n" + nb
-		ok := true
-		score := 0
-		for _, t := range terms {
-			if !strings.Contains(hay, t) {
-				ok = false
-				break
-			}
-			if strings.Contains(nt, t) {
-				score += 20
-			}
-			if n := strings.Count(nb, t); n > 0 {
-				if n > 5 {
-					n = 5
-				}
-				score += n
-			}
+		if hit, score, ok := scoreSearchRow(row, q, terms, tag); ok {
+			matches = append(matches, scoredHit{hit: hit, score: score})
 		}
-		if !ok {
-			continue
-		}
-		hitTags := decodeTags(tags)
-		if tag != "" && !containsTag(hitTags, tag) {
-			continue
-		}
-		if strings.Contains(nt, q) {
-			score += 100
-		}
-		matches = append(matches, scored{
-			hit: SearchHit{
-				ID:         id,
-				NotebookID: notebookID,
-				Title:      title,
-				Snippet:    contextSnippet(body, terms),
-				Tags:       hitTags,
-				CreatedAt:  created,
-				UpdatedAt:  updated,
-			},
-			score: score,
-		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -151,6 +108,57 @@ func (s *Store) SearchWithTag(query, tag string, limit int) ([]SearchHit, error)
 		out = append(out, m.hit)
 	}
 	return out, nil
+}
+
+const searchQuery = "SELECT id, notebook_id, title, body_text, tags, created_at, updated_at FROM memo ORDER BY updated_at DESC"
+
+type searchRow struct {
+	id, notebookID, title, body, tags, created, updated string
+}
+
+type scoredHit struct {
+	hit   SearchHit
+	score int
+}
+
+// scoreSearchRow reports whether row matches every term and carries tag, and
+// how strongly it ranks. Title matches add 20, each body occurrence up to 5
+// adds 1, and a title containing the whole query adds 100.
+func scoreSearchRow(row searchRow, q string, terms []string, tag string) (SearchHit, int, bool) {
+	nt := Normalize(row.title)
+	nb := Normalize(row.body)
+	hay := nt + "\n" + nb
+	score := 0
+	for _, t := range terms {
+		if !strings.Contains(hay, t) {
+			return SearchHit{}, 0, false
+		}
+		if strings.Contains(nt, t) {
+			score += 20
+		}
+		if n := strings.Count(nb, t); n > 0 {
+			if n > 5 {
+				n = 5
+			}
+			score += n
+		}
+	}
+	hitTags := decodeTags(row.tags)
+	if tag != "" && !containsTag(hitTags, tag) {
+		return SearchHit{}, 0, false
+	}
+	if strings.Contains(nt, q) {
+		score += 100
+	}
+	return SearchHit{
+		ID:         row.id,
+		NotebookID: row.notebookID,
+		Title:      row.title,
+		Snippet:    contextSnippet(row.body, terms),
+		Tags:       hitTags,
+		CreatedAt:  row.created,
+		UpdatedAt:  row.updated,
+	}, score, true
 }
 
 func containsTag(tags []string, tag string) bool {

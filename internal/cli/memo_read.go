@@ -116,15 +116,7 @@ func (a *app) runMemoGet(in *input) error {
 		return err
 	}
 	if in.boolFlag("raw") {
-		data, rerr := os.ReadFile(ref.Path)
-		if rerr != nil {
-			return readFileError(ref.Path, rerr)
-		}
-		view := memoRawView{ID: ref.ID, Path: ref.Path, Content: string(data)}
-		return a.emit(view, func(w io.Writer) error {
-			_, werr := w.Write(data)
-			return werr
-		})
+		return a.emitMemoRaw(ref)
 	}
 	d, err := a.c.GetMemo(lib.ID, ref.ID)
 	if err != nil {
@@ -142,29 +134,48 @@ func (a *app) runMemoGet(in *input) error {
 		Path: ref.Path, BodyFormat: format, Body: body,
 	}
 	return a.emit(view, func(w io.Writer) error {
-		fields := [][2]string{
-			{"ID", d.ID},
-			{"Title", displayTitle(d.Title)},
-			{"Notebook", displayNotebook(ref.NotebookPath)},
-		}
-		if len(view.Tags) > 0 {
-			fields = append(fields, [2]string{"Tags", strings.Join(view.Tags, ", ")})
-		}
-		fields = append(fields,
-			[2]string{"Created", d.CreatedAt},
-			[2]string{"Updated", d.UpdatedAt},
-			[2]string{"Path", ref.Path},
-		)
-		if err := writeFields(w, fields); err != nil {
-			return err
-		}
-		if body != "" {
-			fmt.Fprintln(w)
-			fmt.Fprintln(w, "---")
-			fmt.Fprintln(w, body)
-		}
-		return nil
+		return writeMemoGetText(w, view, d.CreatedAt, d.UpdatedAt)
 	})
+}
+
+// emitMemoRaw prints the memo file exactly as stored on disk.
+func (a *app) emitMemoRaw(ref memoRef) error {
+	data, err := os.ReadFile(ref.Path)
+	if err != nil {
+		return readFileError(ref.Path, err)
+	}
+	view := memoRawView{ID: ref.ID, Path: ref.Path, Content: string(data)}
+	return a.emit(view, func(w io.Writer) error {
+		_, werr := w.Write(data)
+		return werr
+	})
+}
+
+// writeMemoGetText writes the human-readable form of memo get: a field list
+// followed by the body after a "---" line.
+func writeMemoGetText(w io.Writer, view memoGetView, created, updated string) error {
+	fields := [][2]string{
+		{"ID", view.ID},
+		{"Title", displayTitle(view.Title)},
+		{"Notebook", displayNotebook(view.NotebookPath)},
+	}
+	if len(view.Tags) > 0 {
+		fields = append(fields, [2]string{"Tags", strings.Join(view.Tags, ", ")})
+	}
+	fields = append(fields,
+		[2]string{"Created", created},
+		[2]string{"Updated", updated},
+		[2]string{"Path", view.Path},
+	)
+	if err := writeFields(w, fields); err != nil {
+		return err
+	}
+	if view.Body != "" {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "---")
+		fmt.Fprintln(w, view.Body)
+	}
+	return nil
 }
 
 func (a *app) runMemoPath(in *input) error {

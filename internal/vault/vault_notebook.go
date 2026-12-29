@@ -137,27 +137,16 @@ func (l *Library) DeleteNotebook(relDir string, allowedOthers []string) (int, er
 	if err != nil {
 		return 0, err
 	}
-	confirmed := false
-	if len(files.others) > 0 {
-		if allowedOthers == nil {
-			return 0, fmt.Errorf("vault: メモ以外のファイルが含まれています: %s", files.others[0])
-		}
-		if !samePaths(files.others, allowedOthers) {
-			return 0, errors.New("vault: 確認したあとにノートブックの内容が変わりました。もう一度削除をやり直してください")
-		}
-		confirmed = true
+	confirmed, err := confirmOthers(files.others, allowedOthers)
+	if err != nil {
+		return 0, err
 	}
-	count := 0
-	for _, m := range files.memos {
-		if _, err := l.TrashMemo(m); err != nil {
-			return count, err
-		}
-		count++
+	count, err := l.trashNotebookMemos(files.memos)
+	if err != nil {
+		return count, err
 	}
-	for _, p := range files.junkFiles {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return count, err
-		}
+	if err := removePaths(files.junkFiles); err != nil {
+		return count, err
 	}
 	if confirmed {
 		for _, rel := range files.others {
@@ -166,25 +155,66 @@ func (l *Library) DeleteNotebook(relDir string, allowedOthers []string) (int, er
 			}
 		}
 	}
-	// Remove each folder's metadata just before removing the folder, deepest
-	// first, so the notebook still resolves by ID if a later step fails.
-	metaByDir := make(map[string][]string, len(files.dirs))
-	for _, p := range files.metaFiles {
+	if err := removeNotebookDirs(files.dirs, files.metaFiles); err != nil {
+		return count, err
+	}
+	return count, nil
+}
+
+// confirmOthers reports whether the non-memo entries may be removed. When
+// there are none it returns false and no error.
+func confirmOthers(others, allowedOthers []string) (bool, error) {
+	if len(others) == 0 {
+		return false, nil
+	}
+	if allowedOthers == nil {
+		return false, fmt.Errorf("vault: メモ以外のファイルが含まれています: %s", others[0])
+	}
+	if !samePaths(others, allowedOthers) {
+		return false, errors.New("vault: 確認したあとにノートブックの内容が変わりました。もう一度削除をやり直してください")
+	}
+	return true, nil
+}
+
+func (l *Library) trashNotebookMemos(memos []string) (int, error) {
+	count := 0
+	for _, m := range memos {
+		if _, err := l.TrashMemo(m); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
+}
+
+func removePaths(paths []string) error {
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeNotebookDirs removes each folder's metadata just before removing the
+// folder, deepest first, so the notebook still resolves by ID if a later step
+// fails.
+func removeNotebookDirs(dirs, metaFiles []string) error {
+	metaByDir := make(map[string][]string, len(dirs))
+	for _, p := range metaFiles {
 		dir := filepath.Dir(p)
 		metaByDir[dir] = append(metaByDir[dir], p)
 	}
-	sort.Slice(files.dirs, func(i, j int) bool { return len(files.dirs[i]) > len(files.dirs[j]) })
-	for _, d := range files.dirs {
-		for _, p := range metaByDir[d] {
-			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return count, err
-			}
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, d := range dirs {
+		if err := removePaths(metaByDir[d]); err != nil {
+			return err
 		}
 		if err := os.Remove(d); err != nil {
-			return count, err
+			return err
 		}
 	}
-	return count, nil
+	return nil
 }
 
 // samePaths reports whether a and b list the same paths in any order.

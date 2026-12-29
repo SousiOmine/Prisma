@@ -41,7 +41,7 @@ func writeFileAtomic(dst string, data []byte) (FileStat, error) {
 		return FileStat{}, err
 	}
 	_ = os.Chmod(tmp, 0o644)
-	if err := replaceFile(tmp, dst, data, os.Rename, time.Sleep); err != nil {
+	if err := replaceFile(tmp, dst, data, fileOps{rename: os.Rename, sleep: time.Sleep}); err != nil {
 		os.Remove(tmp)
 		return FileStat{}, err
 	}
@@ -57,8 +57,14 @@ func writeFileAtomic(dst string, data []byte) (FileStat, error) {
 // antivirus scanners and the search indexer briefly open a memo, and the
 // rename then fails with "Access is denied"; so the rename is retried and,
 // when it still fails, the content is written into the existing file in place.
-func replaceFile(tmp, dst string, data []byte, rename func(string, string) error, sleep func(time.Duration)) error {
-	err := renameWithRetry(rename, sleep, tmp, dst)
+// fileOps are the two system calls replaceFile uses, injectable for tests.
+type fileOps struct {
+	rename func(string, string) error
+	sleep  func(time.Duration)
+}
+
+func replaceFile(tmp, dst string, data []byte, ops fileOps) error {
+	err := renameWithRetry(ops.rename, ops.sleep, tmp, dst)
 	if err == nil {
 		return nil
 	}

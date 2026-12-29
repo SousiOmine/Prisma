@@ -41,26 +41,7 @@ func (a *app) runMemoTag(in *input) error {
 	if err != nil {
 		return opError(err)
 	}
-	tags := append([]string(nil), cur.Tags...)
-	if clear {
-		tags = nil
-	}
-	tags = append(tags, adds...)
-	if len(removes) > 0 {
-		drop := make(map[string]bool, len(removes))
-		for _, r := range removes {
-			if t := normalizeTagArg(r); t != "" {
-				drop[t] = true
-			}
-		}
-		kept := tags[:0]
-		for _, t := range tags {
-			if !drop[normalizeTagArg(t)] {
-				kept = append(kept, t)
-			}
-		}
-		tags = kept
-	}
+	tags := applyTagEdits(cur.Tags, adds, removes, clear)
 	d, err := a.c.SetMemoTags(lib.ID, ref.ID, tags)
 	if err != nil {
 		return opError(err)
@@ -81,6 +62,32 @@ func (a *app) runMemoTag(in *input) error {
 			{"Tags", tagText},
 		})
 	})
+}
+
+// applyTagEdits returns current with adds appended, removes dropped and, when
+// clear is set, the previous tags discarded.
+func applyTagEdits(current, adds, removes []string, clear bool) []string {
+	tags := append([]string(nil), current...)
+	if clear {
+		tags = nil
+	}
+	tags = append(tags, adds...)
+	if len(removes) == 0 {
+		return tags
+	}
+	drop := make(map[string]bool, len(removes))
+	for _, r := range removes {
+		if t := normalizeTagArg(r); t != "" {
+			drop[t] = true
+		}
+	}
+	kept := tags[:0]
+	for _, t := range tags {
+		if !drop[normalizeTagArg(t)] {
+			kept = append(kept, t)
+		}
+	}
+	return kept
 }
 
 func (a *app) runMemoCheck(in *input) error {

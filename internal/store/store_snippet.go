@@ -99,76 +99,12 @@ func contextSnippet(body string, terms []string) string {
 		return ""
 	}
 	lower, spans := normalizeWithSpans(body)
-	pos, termLen := -1, 0
-	for _, t := range terms {
-		if t == "" {
-			continue
-		}
-		if i := strings.Index(lower, t); i >= 0 && (pos < 0 || i < pos) {
-			pos, termLen = i, len(t)
-		}
-	}
-	if pos < 0 {
-		return memo.Snippet(body, 140)
-	}
-	normStart := utf8.RuneCountInString(lower[:pos])
-	normEnd := normStart + utf8.RuneCountInString(lower[pos:pos+termLen])
-	if normStart >= len(spans) || len(spans) != utf8.RuneCountInString(lower) {
-		return memo.Snippet(body, 140)
-	}
-	if normEnd > len(spans) {
-		normEnd = len(spans)
-	}
 	runeCount := utf8.RuneCountInString(body)
-	matchStart := int(spans[normStart].start)
-	matchEnd := int(spans[normEnd-1].end)
-	if matchStart < 0 {
-		matchStart = 0
+	matchStart, matchEnd, ok := matchRuneRange(lower, spans, terms, runeCount)
+	if !ok {
+		return memo.Snippet(body, 140)
 	}
-	if matchStart > runeCount {
-		matchStart = runeCount
-	}
-	if matchEnd > runeCount {
-		matchEnd = runeCount
-	}
-	if matchEnd < matchStart {
-		matchEnd = matchStart
-	}
-
-	var start, end int
-	if matchEnd-matchStart >= snippetWidth {
-		// A match longer than the window gets the window to itself so it is
-		// never cut in the middle, up to snippetMaxRunes: a huge match is
-		// shortened like any other snippet.
-		start = matchStart
-		end = matchStart + snippetMaxRunes
-		if end > matchEnd {
-			end = matchEnd
-		}
-		if end > runeCount {
-			end = runeCount
-		}
-	} else {
-		start = matchStart - snippetBefore
-		if start < 0 {
-			start = 0
-		}
-		end = start + snippetWidth
-		if end < matchEnd {
-			end = matchEnd
-			start = end - snippetWidth
-			if start < 0 {
-				start = 0
-			}
-		}
-		if end > runeCount {
-			end = runeCount
-			start = end - snippetWidth
-			if start < 0 {
-				start = 0
-			}
-		}
-	}
+	start, end := snippetWindow(matchStart, matchEnd, runeCount)
 	// Never start or end the window inside a rune cluster that normalization
 	// treats as a unit (for example a base letter plus a combining mark).
 	groups := multiRuneSpans(spans)
@@ -182,4 +118,71 @@ func contextSnippet(body string, terms []string) string {
 		snippet += "…"
 	}
 	return snippet
+}
+
+// matchRuneRange returns the rune range of body that the earliest term in the
+// normalized text covers. ok is false when no term occurs or the span table
+// does not line up with the normalized text.
+func matchRuneRange(lower string, spans []normSpan, terms []string, runeCount int) (start, end int, ok bool) {
+	pos, termLen := -1, 0
+	for _, t := range terms {
+		if t == "" {
+			continue
+		}
+		if i := strings.Index(lower, t); i >= 0 && (pos < 0 || i < pos) {
+			pos, termLen = i, len(t)
+		}
+	}
+	if pos < 0 {
+		return 0, 0, false
+	}
+	normStart := utf8.RuneCountInString(lower[:pos])
+	normEnd := normStart + utf8.RuneCountInString(lower[pos:pos+termLen])
+	if normStart >= len(spans) || len(spans) != utf8.RuneCountInString(lower) {
+		return 0, 0, false
+	}
+	if normEnd > len(spans) {
+		normEnd = len(spans)
+	}
+	start = clampRune(int(spans[normStart].start), 0, runeCount)
+	end = clampRune(int(spans[normEnd-1].end), 0, runeCount)
+	if end < start {
+		end = start
+	}
+	return start, end, true
+}
+
+func clampRune(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// snippetWindow picks the rune window [start, end) shown around a match.
+func snippetWindow(matchStart, matchEnd, runeCount int) (start, end int) {
+	if matchEnd-matchStart >= snippetWidth {
+		// A match longer than the window gets the window to itself so it is
+		// never cut in the middle, up to snippetMaxRunes: a huge match is
+		// shortened like any other snippet.
+		end = matchStart + snippetMaxRunes
+		if end > matchEnd {
+			end = matchEnd
+		}
+		return matchStart, clampRune(end, 0, runeCount)
+	}
+	start = clampRune(matchStart-snippetBefore, 0, runeCount)
+	end = start + snippetWidth
+	if end < matchEnd {
+		end = matchEnd
+		start = clampRune(end-snippetWidth, 0, runeCount)
+	}
+	if end > runeCount {
+		end = runeCount
+		start = clampRune(end-snippetWidth, 0, runeCount)
+	}
+	return start, end
 }

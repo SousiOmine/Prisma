@@ -188,7 +188,7 @@ func TestReplaceFileFallsBackToInPlaceWrite(t *testing.T) {
 	busy := errors.New("Access is denied")
 	always := func(src, dst string) error { return busy }
 	sleep := func(time.Duration) {}
-	if err := replaceFile(tmp, dst, []byte("<html>new content</html>"), always, sleep); err != nil {
+	if err := replaceFile(tmp, dst, []byte("<html>new content</html>"), fileOps{rename: always, sleep: sleep}); err != nil {
 		t.Fatalf("replaceFile = %v", err)
 	}
 	got, err := os.ReadFile(dst)
@@ -209,7 +209,7 @@ func TestReplaceFileKeepsErrorWhenDstMissing(t *testing.T) {
 	busy := errors.New("Access is denied")
 	always := func(src, dst string) error { return busy }
 	sleep := func(time.Duration) {}
-	err := replaceFile(tmp, filepath.Join(dir, "missing.html"), []byte("x"), always, sleep)
+	err := replaceFile(tmp, filepath.Join(dir, "missing.html"), []byte("x"), fileOps{rename: always, sleep: sleep})
 	if !errors.Is(err, busy) {
 		t.Fatalf("replaceFile = %v, want busy", err)
 	}
