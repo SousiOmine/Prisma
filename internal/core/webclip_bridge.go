@@ -403,7 +403,7 @@ func (c *Core) ClipWeb(input WebClipInput) (*WebClipResult, error) {
 	doc.BodyHTML = body
 	doc.SourceURL = target
 	rel := vault.MemoRelPath(notebookRel, id)
-	if _, _, err := createMemoLocked(op, dest.LibraryID, dest.NotebookID, rel, doc); err != nil {
+	if _, _, err := createMemoLocked(op, memoWrite{libraryID: dest.LibraryID, notebookID: dest.NotebookID, relPath: rel}, doc); err != nil {
 		return nil, err
 	}
 	return &WebClipResult{

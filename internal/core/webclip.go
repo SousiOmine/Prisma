@@ -123,7 +123,7 @@ func (c *Core) saveSharedClip(op *openedLibrary, libraryID, notebookID, notebook
 	doc.Title = sc.title
 	doc.BodyHTML = sc.bodyHTML(op, notebookRel)
 	rel := vault.MemoRelPath(notebookRel, id)
-	_, d, err := createMemoLocked(op, libraryID, notebookID, rel, doc)
+	_, d, err := createMemoLocked(op, memoWrite{libraryID: libraryID, notebookID: notebookID, relPath: rel}, doc)
 	if err != nil {
 		return nil, err
 	}
