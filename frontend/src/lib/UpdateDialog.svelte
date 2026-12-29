@@ -25,7 +25,7 @@
   describedby="update-summary"
   zIndex={80}
   width="min(460px, 100%)"
-  maxHeight="calc(100vh - 48px)"
+  maxHeight="calc(100vh - 48px - var(--safe-top) - var(--safe-bottom))"
   overflowY="auto"
 >
   <h2 id="update-title" class="dlg-title">アップデート</h2>

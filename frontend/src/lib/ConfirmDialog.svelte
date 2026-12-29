@@ -16,7 +16,7 @@
 
 <Modal
   {busy}
-  maxHeight="calc(100dvh - 48px)"
+  maxHeight="calc(100dvh - 48px - var(--safe-top) - var(--safe-bottom))"
   overflowY="auto"
   onClose={onCancel}
   role="alertdialog"
