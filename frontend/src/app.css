@@ -409,7 +409,15 @@ a {
 /* Tables. Cells are real HTML tables in the memo file. */
 .editor-content .tiptap .tableWrapper {
   margin: 0 0 0.55em;
-  overflow-x: scroll;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 表の横スクロールバーは出さない。列幅の変更で表が本文より広くなっても
+     スクロールバーの出入りで高さや幅が変わらないようにする。 */
+  scrollbar-width: none;
+}
+
+.editor-content .tiptap .tableWrapper::-webkit-scrollbar {
+  display: none;
 }
 
 .editor-content .tiptap table {
@@ -591,8 +599,8 @@ a {
 .editor-content .tiptap .column-resize-handle {
   position: absolute;
   top: 0;
-  right: -2px;
-  bottom: -2px;
+  right: -1px;
+  bottom: -1px;
   width: 4px;
   background: var(--accent);
   pointer-events: none;
