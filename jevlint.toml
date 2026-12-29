@@ -1,0 +1,10 @@
+# jevlint の設定。bug-hunt は ast-grep パターン（discarded-result など）が
+# Go の慣用句やテストの _ を大量に拾うため、監査のプリセットから外す。
+presets = ["readable-code", "clean-code", "solid", "software-design", "code-smells", "clean-architecture", "kiss-dry-yagni", "security"]
+
+[provider]
+name = "typesafe"
+
+[scoring]
+scale = 100
+fail_under = 0
