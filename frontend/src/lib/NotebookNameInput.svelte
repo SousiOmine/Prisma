@@ -76,6 +76,8 @@
   @media (pointer: coarse) {
     .new-nb {
       height: var(--tap);
+      /* ツリーの行は折りたたみ矢印のぶん 48px 字下げするので、入力欄もそろえる。 */
+      padding-left: calc(var(--tap) + var(--depth, 0) * 16px);
     }
 
     .new-nb input {

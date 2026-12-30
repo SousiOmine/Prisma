@@ -375,6 +375,10 @@
       height: var(--tap);
       font-size: var(--fs-md);
     }
+    /* 折りたたみ矢印の当たり判定を 48px に広げるぶん、行の字下げもその幅に合わせる。 */
+    .nb-row .nav-item {
+      padding-left: calc(var(--tap) + var(--depth, 0) * 16px);
+    }
     .nb-head-add {
       width: var(--tap);
       height: var(--tap);
