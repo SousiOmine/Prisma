@@ -110,6 +110,8 @@
     }
 
     .switch .knob {
+      top: 4px;
+      left: 4px;
       width: 20px;
       height: 20px;
     }
