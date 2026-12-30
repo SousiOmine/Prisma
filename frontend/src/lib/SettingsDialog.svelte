@@ -53,10 +53,10 @@
 
   const categories: { id: CategoryId; label: string; icon: typeof Palette }[] = [
     { id: 'appearance', label: '外観', icon: Palette },
-    { id: 'editor', label: 'エディタの動作', icon: SquarePen },
-    { id: 'webclip', label: 'ウェブクリップ', icon: Globe },
-    { id: 'startup', label: '起動', icon: Power },
-    { id: 'device', label: 'この端末', icon: Monitor },
+    { id: 'editor', label: 'エディタ', icon: SquarePen },
+    { id: 'webclip', label: 'ブラウザ連携', icon: Globe },
+    { id: 'startup', label: '一般', icon: Power },
+    { id: 'device', label: '情報', icon: Monitor },
   ];
 
   let category = $state<CategoryId>('appearance');

@@ -11,7 +11,7 @@ Prisma は「思いついたことを、すぐに書き留める」ためのメ�
 - ノートブックは親子の階層でサイドバーに並び、子を持つものは左の矢印で折りたためる。折りたたんだ状態は端末に覚えておき、表示中のノートブックの親は開く。
 - 本文中の http/https のリンクをクリックすると、デスクトップでは既定のブラウザ、Android ではシステムのブラウザで開く。
 - 段落と見出しの字下げは `data-indent` 属性（1〜6）で持つ。Tab/Shift+Tabと書式ツールバーのインデント増減で編集し、空の字下げ行で Enter を押すか、行頭で Backspace を押すと1段ずつ解除する。リストの入れ子は従来どおり Tiptap のリスト操作で行う。
-- エディタへの画像の添付は、貼り付け・ドラッグ&ドロップ・ツールバーの「画像を挿入」で行い、`.prisma/attachments` に保存してメモからの相対パスで本文に挿入する。端末設定の「エディタの動作」で、長辺 1920px に収まるよう縮小して変換する自動圧縮（既定）か、元の画質のままかを選ぶ。アニメーション GIF・APNG と WebP は変換しない。
+- エディタへの画像の添付は、貼り付け・ドラッグ&ドロップ・ツールバーの「画像を挿入」で行い、`.prisma/attachments` に保存してメモからの相対パスで本文に挿入する。設定画面の「エディタ」で、長辺 1920px に収まるよう縮小して変換する自動圧縮（既定）か、元の画質のままかを選ぶ。アニメーション GIF・APNG と WebP は変換しない。
 - 画像は端（辺と角）をドラッグして大きさを変えられる。縦横の比は保ち、結果は `img` の `width` と `height` 属性に px の数値で保存する（`frontend/src/lib/imageResize.ts`）。
 - タグはエディタのタイトルの下に置き、付いているタグと薄い文字の「タグを追加」だけを並べる。タグの表示はラベル形のアイコンを使わず、`#` を頭に付けたハッシュタグにする。入力中は既存のタグを候補に出し、Enter かカンマで確定、× か空欄での Backspace で外す。サイドバーの「タグ」からタグごとの一覧を開き、メモ一覧の行には先頭2つと残りの件数を出す。タグの変更は `SetMemoTags` でメモファイルを書き換え、`prisma:updated` を更新する。
 - メモを開いているときは Ctrl+F / Cmd+F かヘッダーの検索ボタンでメモ内検索のバーを開く。一致は本文の中で強調し、現在の一致だけアクセント色で塗る。Enter で次、Shift+Enter で前、Esc で閉じる。検索語は本文を書き換えず、保存の対象にもならない。表のセル・リスト・コードブロックの中も探す（`frontend/src/lib/memoSearch.ts`）。
@@ -44,7 +44,7 @@ Wails v3 + Go。フロントは Svelte 5 Runes + TypeScript strict + Vite + Bun�
 - Firefox 拡張の XPI は `extension/pack_xpi.py` が `extension/dist/firefox` から作り、リリース資産に `prisma-webclip-firefox-<version>.xpi` として入る。バージョンは `extension/package.json` を正とし、アプリとは独立する。署名はしない。
 - 自動更新が使うのは `prisma_<platform>_<arch>.zip` か `.tar.gz` のアーカイブで、中身はトップレベルに実行ファイル 1 つ。macOS は `prisma.app` を zip にしたもの。形式は `pkg/updater` の抽出条件に合わせ、`updater.go` の `updaterAssetName` がこの名前だけを選ぶ。
 - インストーラーは Windows が NSIS（ユーザー単位、`prisma_windows_amd64_installer.exe`）、macOS が DMG（`prisma_darwin_<arch>.dmg`）、Linux が AppImage・deb・rpm。Linux は `-tags gtk3` でビルドし、deb と rpm の依存も GTK 3 と WebKit2GTK 4.1 に合わせる。
-- アプリ内更新は Wails の `pkg/updater` と GitHub provider。起動後と 6 時間ごとに確認し、見つかれば自動でダウンロードと検証まで行う。適用は利用者の確認後。状態は `prisma:update` イベントで画面に届く。設定画面の「この端末」から手動で確認したときは、確認の通信失敗も画面に表示する。
+- アプリ内更新は Wails の `pkg/updater` と GitHub provider。起動後と 6 時間ごとに確認し、見つかれば自動でダウンロードと検証まで行う。適用は利用者の確認後。状態は `prisma:update` イベントで画面に届く。設定画面の「情報」から手動で確認したときは、確認の通信失敗も画面に表示する。
 - Android では設定画面の「アップデートを確認」が GitHub Releases を照会し、新しければシステムブラウザでリリースページを開く。アプリ内ではダウンロードもインストールもしない。
 - Android の APK は固定のリリースキーストアで署名する。キーストアは GitHub Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`）に置き、CI が復元して apksigner で署名を確かめる。別の鍵で署名すると上書きインストールできない。アプリ ID は `com.sousiomine.prisma`、versionCode はタグのバージョンから `major*1000000 + minor*1000 + patch` で計算する。
 
