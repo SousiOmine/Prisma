@@ -1,17 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ArrowLeft, ChevronRight, Globe, Monitor, Palette, Power, SquarePen, X } from '@lucide/svelte';
-  import { AppService } from '../../bindings/github.com/SousiOmine/Prisma';
-  import type { WebClipSettings } from '../../bindings/github.com/SousiOmine/Prisma/internal/core/models';
-  import type { AutostartStatus, UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
+  import type { UpdateStatus } from '../../bindings/github.com/SousiOmine/Prisma/models';
   import type { AppearanceValue } from './appearance';
-  import { errorMessage } from './format';
   import Modal from './Modal.svelte';
   import SettingsAppearance from './SettingsAppearance.svelte';
-  import SettingsDevice, { type AndroidCheckState } from './SettingsDevice.svelte';
+  import SettingsDevice from './SettingsDevice.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
   import SettingsStartup from './SettingsStartup.svelte';
   import SettingsWebClip from './SettingsWebClip.svelte';
+  import { createSettingsState } from './settingsState.svelte';
 
   interface Props {
     appearance: AppearanceValue;
@@ -63,64 +61,20 @@
 
   let category = $state<CategoryId>('appearance');
   let compact = $state(false);
+  let fullscreen = $state(false);
   let detailOpen = $state(false);
   let panelEl = $state<HTMLElement | null>(null);
 
-  let webClip = $state<WebClipSettings | null>(null);
-  let clipError = $state('');
-  let clipSaving = $state(false);
-  let clipClearing = $state(false);
+  const data = createSettingsState();
 
-  let autostart = $state<AutostartStatus | null>(null);
-  let autostartBusy = $state(false);
-  let autostartError = $state('');
-
-  let androidState = $state<AndroidCheckState>('idle');
-  let androidVersion = $state('');
-  let androidError = $state('');
-  let androidOpening = $state(false);
-
-  const visibleCategories = $derived(categories.filter((c) => c.id !== 'startup' || autostart?.supported === true));
+  const visibleCategories = $derived(categories.filter((c) => c.id !== 'startup' || data.autostart.status?.supported === true));
   const activeCategory = $derived(visibleCategories.find((c) => c.id === category) ?? categories[0]);
 
   const dialogWidth = $derived(compact ? 'min(460px, 100%)' : 'min(720px, 100%)');
   const dialogLayout = $derived(`display:grid;grid-template-columns:${compact ? 'minmax(0, 1fr)' : '190px minmax(0, 1fr)'}`);
 
-  async function checkAndroidUpdate() {
-    if (androidState === 'checking') return;
-    androidState = 'checking';
-    androidVersion = '';
-    androidError = '';
-    try {
-      const res = await AppService.CheckAndroidUpdate();
-      if (res?.available) {
-        androidVersion = res.version ?? '';
-        androidState = 'available';
-      } else {
-        androidState = 'up-to-date';
-      }
-    } catch (err) {
-      androidError = errorMessage(err);
-      androidState = 'error';
-    }
-  }
-
-  async function openDownloadPage() {
-    if (androidOpening) return;
-    androidOpening = true;
-    try {
-      await AppService.OpenDownloadPage();
-    } catch (err) {
-      androidError = errorMessage(err);
-      androidState = 'error';
-    } finally {
-      androidOpening = false;
-    }
-  }
-
   onMount(() => {
-    void loadWebClip();
-    void loadAutostart();
+    data.load();
     const query = window.matchMedia('(max-width: 640px)');
     const sync = () => {
       compact = query.matches;
@@ -128,7 +82,17 @@
     };
     sync();
     query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
+    // タッチ端末では設定を全画面で開く。
+    const fsQuery = window.matchMedia('(pointer: coarse)');
+    const syncFullscreen = () => {
+      fullscreen = fsQuery.matches;
+    };
+    syncFullscreen();
+    fsQuery.addEventListener('change', syncFullscreen);
+    return () => {
+      query.removeEventListener('change', sync);
+      fsQuery.removeEventListener('change', syncFullscreen);
+    };
   });
 
   // 狭い画面でカテゴリの中身を開いているときだけ、1段戻る。
@@ -145,85 +109,26 @@
     if (compact) detailOpen = true;
     if (panelEl) panelEl.scrollTop = 0;
   }
-
-  async function loadAutostart() {
-    try {
-      autostart = await AppService.GetAutostart();
-    } catch (err) {
-      autostartError = errorMessage(err);
-    }
-  }
-
-  async function toggleAutostart() {
-    if (!autostart || autostartBusy || !autostart.supported) return;
-    autostartBusy = true;
-    autostartError = '';
-    try {
-      autostart = await AppService.SetAutostart(!autostart.enabled);
-    } catch (err) {
-      autostartError = errorMessage(err);
-    } finally {
-      autostartBusy = false;
-    }
-  }
-
-  async function loadWebClip() {
-    try {
-      webClip = await AppService.GetWebClipSettings();
-    } catch (err) {
-      clipError = errorMessage(err);
-    }
-  }
-
-  async function changeDestination(raw: string) {
-    if (!webClip || clipSaving) return;
-    const sep = raw.indexOf('\n');
-    const libraryID = sep >= 0 ? raw.slice(0, sep) : '';
-    const notebookID = sep >= 0 ? raw.slice(sep + 1) : '';
-    clipSaving = true;
-    clipError = '';
-    try {
-      webClip = await AppService.SetWebClipDestination(libraryID, notebookID);
-    } catch (err) {
-      clipError = errorMessage(err);
-      // 失敗したら選択欄を保存済みの値へ戻す。
-      if (webClip) webClip = { ...webClip };
-    } finally {
-      clipSaving = false;
-    }
-  }
-
-  async function clearTokens() {
-    if (!webClip || clipClearing) return;
-    clipClearing = true;
-    clipError = '';
-    try {
-      webClip = await AppService.ClearWebClipTokens();
-    } catch (err) {
-      clipError = errorMessage(err);
-    } finally {
-      clipClearing = false;
-    }
-  }
 </script>
 
 <Modal
   {onClose}
   zIndex={65}
   label="設定"
-  width={dialogWidth}
-  height="min(520px, 100%)"
+  width={fullscreen ? undefined : dialogWidth}
+  height={fullscreen ? undefined : 'min(520px, 100%)'}
   padding="0"
   overflow="hidden"
   dialogStyle={dialogLayout}
   animateOverlay={false}
   narrowPadding
+  {fullscreen}
 >
-  <button class="close" aria-label="閉じる" onclick={onClose}>
+  <button class="close" class:fullscreen aria-label="閉じる" onclick={onClose}>
     <X size={16} />
   </button>
 
-  <aside class="side" class:compact class:hidden-detail={compact && detailOpen}>
+  <aside class="side" class:compact class:fullscreen class:hidden-detail={compact && detailOpen}>
     <h2>設定</h2>
     <nav aria-label="設定のカテゴリ">
       {#each visibleCategories as c (c.id)}
@@ -246,6 +151,7 @@
   <section
     class="panel"
     class:compact
+    class:fullscreen
     class:hidden-compact={compact && !detailOpen}
     bind:this={panelEl}
     aria-label={activeCategory.label}
@@ -267,19 +173,19 @@
           <SettingsEditor value={imageQuality} onChange={onImageQualityChange} />
         {:else if category === 'webclip'}
           <SettingsWebClip
-            {webClip}
-            {clipError}
-            {clipSaving}
-            {clipClearing}
-            onSelect={(raw) => void changeDestination(raw)}
-            onClearTokens={() => void clearTokens()}
+            webClip={data.clip.state.webClip}
+            clipError={data.clip.state.error}
+            clipSaving={data.clip.state.saving}
+            clipClearing={data.clip.state.clearing}
+            onSelect={(raw) => void data.clip.changeDestination(raw)}
+            onClearTokens={() => void data.clip.clearTokens()}
           />
         {:else if category === 'startup'}
           <SettingsStartup
-            {autostart}
-            {autostartBusy}
-            {autostartError}
-            onToggle={() => void toggleAutostart()}
+            autostart={data.autostart.status}
+            autostartBusy={data.autostart.busy}
+            autostartError={data.autostart.error}
+            onToggle={() => void data.autostart.toggle()}
           />
         {:else}
           <SettingsDevice
@@ -291,15 +197,15 @@
             {updatesSupported}
             {android}
             {updateBusy}
-            {androidState}
-            {androidVersion}
-            {androidError}
-            {androidOpening}
+            androidState={data.android.state}
+            androidVersion={data.android.version}
+            androidError={data.android.error}
+            androidOpening={data.android.opening}
             {onQuit}
             {onCheckUpdate}
             {onRestartUpdate}
-            onCheckAndroidUpdate={() => void checkAndroidUpdate()}
-            onOpenDownloadPage={() => void openDownloadPage()}
+            onCheckAndroidUpdate={() => void data.android.check()}
+            onOpenDownloadPage={() => void data.android.openPage()}
           />
         {/if}
       </div>
@@ -434,6 +340,22 @@
   .panel.compact {
     padding: 24px 16px 24px;
   }
+  /* 全画面では画面端のシステムバーぶんの余白を中の画面で確保する。 */
+  .close.fullscreen {
+    top: calc(12px + var(--safe-top));
+    right: calc(12px + var(--safe-right));
+  }
+  .side.fullscreen {
+    padding-top: calc(24px + var(--safe-top));
+    padding-bottom: calc(16px + var(--safe-bottom));
+    padding-left: calc(12px + var(--safe-left));
+  }
+  .panel.fullscreen {
+    padding-top: calc(24px + var(--safe-top));
+    padding-right: calc(16px + var(--safe-right));
+    padding-bottom: calc(24px + var(--safe-bottom));
+    padding-left: calc(16px + var(--safe-left));
+  }
   .panel.hidden-compact {
     display: none;
   }
@@ -453,8 +375,10 @@
       width: var(--tap);
       height: var(--tap);
     }
-    .nav-item {
+    .nav-item,
+    .side.compact .nav-item {
       min-height: var(--tap);
+      font-size: var(--fs-md);
     }
   }
 </style>

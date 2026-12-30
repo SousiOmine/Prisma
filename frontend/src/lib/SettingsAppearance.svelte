@@ -145,6 +145,16 @@
   @media (pointer: coarse) {
     .segment {
       height: var(--tap);
+      font-size: var(--fs-md);
+    }
+
+    .swatches {
+      gap: 12px;
+    }
+
+    .swatch {
+      width: 32px;
+      height: 32px;
     }
 
     /* 色見本の見た目は変えず、指で押せる範囲だけを広げる。 */
@@ -155,7 +165,7 @@
     .swatch::after {
       content: '';
       position: absolute;
-      inset: -10px;
+      inset: -8px;
     }
   }
 </style>

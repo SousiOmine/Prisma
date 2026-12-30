@@ -228,6 +228,7 @@
   @media (pointer: coarse) {
     .lib-trigger {
       height: var(--tap);
+      font-size: var(--fs-md);
     }
 
     .lib-menu-item {

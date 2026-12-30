@@ -373,13 +373,14 @@
   @media (pointer: coarse) {
     .nav-item {
       height: var(--tap);
+      font-size: var(--fs-md);
     }
     .nb-head-add {
       width: var(--tap);
       height: var(--tap);
     }
     .nb-toggle {
-      width: 32px;
+      width: var(--tap);
       height: var(--tap);
     }
   }

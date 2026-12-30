@@ -366,6 +366,11 @@ a {
 }
 
 @media (pointer: coarse) {
+  /* タッチ端末ではタップ領域を 48px に広げる。 */
+  :root {
+    --tap: 48px;
+  }
+
   .btn {
     min-height: var(--tap);
   }
@@ -1253,6 +1258,19 @@ a {
 
   .list-search {
     height: var(--tap);
+  }
+
+  .list-search input {
+    font-size: var(--fs-md);
+  }
+
+  .list-row {
+    min-height: 64px;
+    padding: 16px;
+  }
+
+  .list-empty-btn {
+    min-height: var(--tap);
   }
 
   .ctx-menu-item {

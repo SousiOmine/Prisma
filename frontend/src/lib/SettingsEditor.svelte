@@ -59,4 +59,11 @@
       gap: 8px;
     }
   }
+
+  @media (pointer: coarse) {
+    .select {
+      height: var(--tap);
+      font-size: var(--fs-md);
+    }
+  }
 </style>

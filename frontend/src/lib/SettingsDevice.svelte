@@ -376,6 +376,12 @@
   }
 
   @media (pointer: coarse) {
+    .info-row {
+      gap: 8px;
+      padding: 12px 0;
+      font-size: var(--fs-sm);
+    }
+
     .update-button,
     .quit-button {
       height: var(--tap);

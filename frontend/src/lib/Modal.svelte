@@ -124,6 +124,8 @@
     dialogStyle?: string;
     animateOverlay?: boolean;
     narrowPadding?: boolean;
+    /** 画面いっぱいに広げる。スマホの設定画面で使う。 */
+    fullscreen?: boolean;
     children: Snippet;
   }
 
@@ -145,6 +147,7 @@
     dialogStyle = '',
     animateOverlay = true,
     narrowPadding = false,
+    fullscreen = false,
     children,
   }: Props = $props();
 
@@ -259,6 +262,7 @@
   bind:this={overlayEl}
   class="overlay"
   class:narrow-padding={narrowPadding}
+  class:fullscreen
   role="presentation"
   style={overlayStyle}
   onclick={(e) => {
@@ -313,5 +317,20 @@
       padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right))
         calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
     }
+  }
+
+  /* 全画面表示。余白は中の画面がセーフエリアぶんを自分で確保する。 */
+  .overlay.fullscreen {
+    padding: 0;
+    background: var(--bg);
+  }
+
+  .overlay.fullscreen .dialog {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
   }
 </style>

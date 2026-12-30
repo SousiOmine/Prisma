@@ -199,10 +199,26 @@
       height: var(--tap);
     }
 
+    .memo-search-input {
+      font-size: var(--fs-md);
+    }
+
     .memo-search-btn,
     .memo-search-open {
       width: var(--tap);
       height: var(--tap);
+    }
+  }
+
+  /* 狭い画面では検索バーをヘッダーの次の行に回し、入力欄を広く取る。 */
+  @media (max-width: 840px) and (pointer: coarse) {
+    .memo-search {
+      flex: 1 0 100%;
+      order: 3;
+    }
+
+    .memo-search-open {
+      order: 3;
     }
   }
 </style>

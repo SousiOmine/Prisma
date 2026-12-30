@@ -104,6 +104,20 @@
 
   /* スイッチの見た目は変えず、指で押せる範囲だけを広げる。 */
   @media (pointer: coarse) {
+    .switch {
+      width: 48px;
+      height: 28px;
+    }
+
+    .switch .knob {
+      width: 20px;
+      height: 20px;
+    }
+
+    .switch.on .knob {
+      transform: translateX(20px);
+    }
+
     .switch::after {
       content: '';
       position: absolute;

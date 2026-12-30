@@ -203,28 +203,39 @@
 
   /* タッチ操作では × と「タグを追加」を指で押せる大きさにする。 */
   @media (pointer: coarse) {
+    .tag-row {
+      gap: 8px;
+      margin: 0 0 8px;
+      font-size: var(--fs-sm);
+    }
+
     .tag-remove {
       position: relative;
-      width: 32px;
-      height: 32px;
+      width: 40px;
+      height: 40px;
     }
 
     .tag-remove::after {
       content: '';
       position: absolute;
-      inset: -6px;
+      inset: -4px;
     }
 
     .tag-add {
-      padding: 12px 0;
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+      padding: 0 4px;
     }
 
     .tag-input {
-      height: 32px;
+      height: var(--tap);
+      font-size: var(--fs-md);
     }
 
     .tag-suggest-item {
       min-height: var(--tap);
+      font-size: var(--fs-md);
     }
   }
 </style>

@@ -149,4 +149,16 @@
       gap: 8px;
     }
   }
+
+  @media (pointer: coarse) {
+    .select,
+    .text-button {
+      min-height: var(--tap);
+    }
+
+    .select {
+      height: var(--tap);
+      font-size: var(--fs-md);
+    }
+  }
 </style>

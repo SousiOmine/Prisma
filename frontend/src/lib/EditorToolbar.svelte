@@ -117,11 +117,12 @@
     }
   }
 
-  /* 狭い画面のタッチ操作では 8 列 × 3 段にして、1 つのボタンを 44px 以上にする。 */
+  /* 狭い画面のタッチ操作では 7 列 × 3 段にして、1 つのボタンを 48px 以上にする。 */
   @media (max-width: 840px) and (pointer: coarse) {
     .toolbar {
-      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 0;
+      padding: 8px 4px;
     }
 
     .tool-btn {

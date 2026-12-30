@@ -77,4 +77,18 @@
   .add-library:active {
     transform: scale(0.98);
   }
+
+  /* タッチ端末では行を高くして押しやすくする。 */
+  @media (pointer: coarse) {
+    .sidebar-foot {
+      gap: 4px;
+      padding: 8px 8px 12px;
+    }
+
+    .add-library {
+      height: var(--tap);
+      padding: 0 12px;
+      font-size: var(--fs-md);
+    }
+  }
 </style>

@@ -116,3 +116,24 @@
     font-size: var(--fs-xl);
   }
 }
+
+/* タッチ端末では戻るボタンと上部のバーを指で押せる高さにする。 */
+@media (pointer: coarse) {
+  .ed-head {
+    height: auto;
+    min-height: calc(var(--tap) + 8px);
+  }
+
+  .back-btn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+}
+
+/* 狭い画面のタッチ端末では、検索バーを1行使って横に広く取る。 */
+@media (max-width: 840px) and (pointer: coarse) {
+  .ed-head {
+    flex-wrap: wrap;
+    padding: 4px 8px;
+  }
+}
