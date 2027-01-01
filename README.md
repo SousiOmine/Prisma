@@ -49,3 +49,7 @@ In Chrome, load `extension/dist/chrome` from `chrome://extensions`. In Firefox, 
 Each release includes the Firefox XPI as `prisma-webclip-firefox-<version>.xpi`. It is unsigned: load it as a temporary add-on from `about:debugging`, or install it in Firefox ESR, Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`.
 
 Build instructions are in [AGENTS.md](AGENTS.md).
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

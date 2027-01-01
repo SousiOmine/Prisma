@@ -49,3 +49,7 @@ Chromeは`chrome://extensions`から`extension/dist/chrome`を、Firefoxは`abou
 Firefox用のXPIは各リリースに`prisma-webclip-firefox-<バージョン>.xpi`として含まれます。署名していないため、`about:debugging`から一時アドオンとして読み込むか、`xpinstall.signatures.required`を`false`にしたFirefox ESR・Developer Edition・Nightlyにインストールします。
 
 ビルド方法は[AGENTS.md](AGENTS.md)にあります。
+
+## ライセンス
+
+MITライセンスです。[LICENSE](LICENSE)を参照してください。

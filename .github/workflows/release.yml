@@ -396,8 +396,10 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Add install script
-        run: cp install.sh dist/install.sh
+      - name: Add install script and license
+        run: |
+          cp install.sh dist/install.sh
+          cp LICENSE dist/LICENSE
 
       - name: Write SHA256SUMS
         working-directory: dist
