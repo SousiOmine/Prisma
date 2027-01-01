@@ -73,8 +73,13 @@ def make_jwt(issuer: str, secret: str) -> str:
 
 
 def xpi_entries(data: bytes, drop_meta: bool) -> dict[str, bytes]:
+    """XPI 内のファイル名と中身。ディレクトリの項目と META-INF は除く。"""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        return {n: archive.read(n) for n in archive.namelist() if not (drop_meta and n.startswith("META-INF/"))}
+        return {
+            n: archive.read(n)
+            for n in archive.namelist()
+            if not n.endswith("/") and not (drop_meta and n.startswith("META-INF/"))
+        }
 
 
 def has_signature_block(data: bytes) -> bool:
@@ -91,11 +96,20 @@ def check_signed(signed: bytes, unsigned: bytes) -> str | None:
     if not has_signature_block(signed):
         return "取得した XPI に署名ブロック（META-INF）がありません"
     try:
-        if xpi_entries(signed, True) != xpi_entries(unsigned, False):
-            return f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください"
+        left = xpi_entries(signed, True)
+        right = xpi_entries(unsigned, False)
     except zipfile.BadZipFile:
         return "取得したファイルが XPI（zip）ではありません"
-    return None
+    if left == right:
+        return None
+    # どこが違うのかが分かるように名前だけを挙げる。
+    changed = sorted(n for n in left.keys() & right.keys() if left[n] != right[n])
+    only_signed = sorted(left.keys() - right.keys())
+    only_unsigned = sorted(right.keys() - left.keys())
+    return (
+        f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください"
+        f"（中身が違う: {changed}、署名済みだけ: {only_signed}、手元だけ: {only_unsigned}）"
+    )
 
 
 class Amo:
