@@ -102,14 +102,34 @@ def check_signed(signed: bytes, unsigned: bytes) -> str | None:
         return "取得したファイルが XPI（zip）ではありません"
     if left == right:
         return None
-    # どこが違うのかが分かるように名前だけを挙げる。
     changed = sorted(n for n in left.keys() & right.keys() if left[n] != right[n])
     only_signed = sorted(left.keys() - right.keys())
     only_unsigned = sorted(right.keys() - left.keys())
+    detail = ""
+    if changed == ["manifest.json"]:
+        # AMO は署名のときに manifest.json を書き換えることがある（gecko.update_url の追加など）。
+        detail = "、manifest.json の差: " + str(manifest_diff(left["manifest.json"], right["manifest.json"]))
     return (
         f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください"
-        f"（中身が違う: {changed}、署名済みだけ: {only_signed}、手元だけ: {only_unsigned}）"
+        f"（中身が違う: {changed}、署名済みだけ: {only_signed}、手元だけ: {only_unsigned}{detail}）"
     )
+
+
+def manifest_diff(a: bytes, b: bytes) -> list[str]:
+    """2つの manifest.json で値が違うキーのパス（"gecko.update_url" など）を返す。"""
+    def flatten(value: object, prefix: str, out: dict[str, str]) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                flatten(item, f"{prefix}.{key}" if prefix else str(key), out)
+        else:
+            out[prefix] = json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+    left: dict[str, str] = {}
+    right: dict[str, str] = {}
+    flatten(json.loads(a), "", left)
+    flatten(json.loads(b), "", right)
+    keys = sorted(left.keys() | right.keys())
+    return [f"{k}: {left.get(k, '(なし)')} -> {right.get(k, '(なし)')}" for k in keys if left.get(k) != right.get(k)]
 
 
 class Amo:
