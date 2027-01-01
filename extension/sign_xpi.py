@@ -12,9 +12,9 @@ web-ext sign は承認待ちに /addons/addon/<guid>/versions/<id>/ を使うが
 （mozilla/web-ext#3913）。アドオンの詳細（/addons/addon/<guid>/）に
 含まれる latest_unlisted_version.file.url なら取れる。
 
-同じバージョンが AMO に署名済みならアップロードはせず、その署名済み
-ファイルを取ってくる。中身が手元の XPI と違うときは version を上げる
-必要があるので失敗として終わる。
+同じバージョンが AMO に登録済みならアップロードはしない。署名済みなら
+そのファイルを取得し、署名待ちなら待つ。中身が手元の XPI と違うときは
+version を上げる必要があるので失敗として終わる。
 """
 import argparse
 import base64
@@ -26,6 +26,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -35,6 +36,7 @@ version = json.loads((root / "package.json").read_text(encoding="utf-8"))["versi
 manifest = json.loads((root / "dist" / "firefox" / "manifest.json").read_text(encoding="utf-8"))
 guid = manifest["browser_specific_settings"]["gecko"]["id"]
 xpi = root / f"prisma-webclip-firefox-{version}.xpi"
+REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
 class ApiError(Exception):
@@ -43,29 +45,57 @@ class ApiError(Exception):
         self.status = status
 
 
-def b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+def build_opener() -> urllib.request.OpenerDirector:
+    """リダイレクトを自動で追わない opener。追う処理は Amo.download が行う。"""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler,
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPSHandler,
+        urllib.request.HTTPErrorProcessor,
+        urllib.request.HTTPDefaultErrorHandler,
+    ):
+        opener.add_handler(handler())
+    return opener
 
 
 def make_jwt(issuer: str, secret: str) -> str:
+    def b64url(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
     now = int(time.time())
     header = b64url(json.dumps({"alg": "HS256"}, separators=(",", ":")).encode())
-    claims = {"iss": issuer, "jti": os.urandom(8).hex(), "iat": now, "exp": now + 300}
+    claims = {"iss": issuer, "jti": os.urandom(8).hex(), "iat": now, "exp": now + 60}
     payload = b64url(json.dumps(claims, separators=(",", ":")).encode())
     signing_input = f"{header}.{payload}".encode("ascii")
     signature = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     return f"{header}.{payload}.{b64url(signature)}"
 
 
-def same_contents(signed: bytes, unsigned: bytes) -> bool:
-    """署名ブロック（META-INF/）を除いて、署名済みと手元の XPI の中身が同じか。"""
+def xpi_entries(data: bytes, drop_meta: bool) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return {n: archive.read(n) for n in archive.namelist() if not (drop_meta and n.startswith("META-INF/"))}
+
+
+def has_signature_block(data: bytes) -> bool:
     try:
-        with zipfile.ZipFile(io.BytesIO(signed)) as a, zipfile.ZipFile(io.BytesIO(unsigned)) as b:
-            left = {n: a.read(n) for n in a.namelist() if not n.startswith("META-INF/")}
-            right = {n: b.read(n) for n in b.namelist() if not n.startswith("META-INF/")}
-            return left == right
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
     except zipfile.BadZipFile:
         return False
+    return any(n.startswith("META-INF/") and n.endswith((".rsa", ".sf", ".sig")) for n in names)
+
+
+def check_signed(signed: bytes, unsigned: bytes) -> str | None:
+    """署名済み XPI を確かめる。問題があれば理由、無ければ None。"""
+    if not has_signature_block(signed):
+        return "取得した XPI に署名ブロック（META-INF）がありません"
+    try:
+        if xpi_entries(signed, True) != xpi_entries(unsigned, False):
+            return f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください"
+    except zipfile.BadZipFile:
+        return "取得したファイルが XPI（zip）ではありません"
+    return None
 
 
 class Amo:
@@ -75,26 +105,40 @@ class Amo:
         self.base = base.rstrip("/") + "/"
         self.issuer = issuer
         self.secret = secret
+        self.opener = build_opener()
+        self.api_host = urllib.parse.urlsplit(self.base).netloc
 
-    def call(self, method: str, url: str, body: bytes | None = None,
-             content_type: str | None = None) -> bytes:
-        request = urllib.request.Request(url, data=body, method=method)
-        request.add_header("Authorization", f"JWT {make_jwt(self.issuer, self.secret)}")
+    def auth_header(self) -> str:
+        return f"JWT {make_jwt(self.issuer, self.secret)}"
+
+    def send(self, request: urllib.request.Request) -> bytes:
         request.add_header("Accept", "application/json")
         request.add_header("User-Agent", "prisma-webclip-sign/1")
-        if content_type:
-            request.add_header("Content-Type", content_type)
+        request.add_header("Authorization", self.auth_header())
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with self.opener.open(request, timeout=120) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", "replace")[:2000]
             raise ApiError(error.code, detail) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise ConnectionError(f"{request.get_method()} {request.full_url} に接続できません: {error}") from None
 
-    def json(self, method: str, url: str, payload: dict | None = None) -> dict:
-        body = None if payload is None else json.dumps(payload).encode("utf-8")
-        content_type = None if body is None else "application/json"
-        return json.loads(self.call(method, url, body, content_type).decode("utf-8"))
+    def get_json(self, url: str) -> dict:
+        return self.parse_json(self.send(urllib.request.Request(url, method="GET")))
+
+    def put_json(self, url: str, payload: dict) -> dict:
+        body = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(url, data=body, method="PUT")
+        request.add_header("Content-Type", "application/json")
+        return self.parse_json(self.send(request))
+
+    @staticmethod
+    def parse_json(raw: bytes) -> dict:
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ApiError(0, f"JSON でない応答: {raw[:200]!r}") from None
 
     def upload(self, xpi_path: Path) -> str:
         boundary = "----prisma" + os.urandom(8).hex()
@@ -104,19 +148,44 @@ class Amo:
             f"Content-Type: application/x-xpinstall\r\n\r\n".encode() + xpi_path.read_bytes() + b"\r\n",
             f"--{boundary}--\r\n".encode(),
         ]
-        data = self.call("POST", self.base + "upload/", b"".join(parts),
-                         f"multipart/form-data; boundary={boundary}")
-        return json.loads(data)["uuid"]
+        request = urllib.request.Request(self.base + "upload/", data=b"".join(parts), method="POST")
+        request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+        return self.parse_json(self.send(request))["uuid"]
 
-    def signed_file(self) -> dict | None:
-        """このバージョンの署名済みファイルが AMO にあれば、その file を返す。"""
+    def download(self, url: str) -> bytes:
+        """署名済み XPI を取る。別ホストへのリダイレクトでは認証ヘッダを送らない。"""
+        for _ in range(5):
+            request = urllib.request.Request(url, method="GET")
+            request.add_header("User-Agent", "prisma-webclip-sign/1")
+            if urllib.parse.urlsplit(url).netloc == self.api_host:
+                request.add_header("Authorization", self.auth_header())
+            try:
+                with self.opener.open(request, timeout=120) as response:
+                    return response.read()
+            except urllib.error.HTTPError as error:
+                location = error.headers.get("Location")
+                if error.code not in REDIRECT_CODES or not location:
+                    detail = error.read().decode("utf-8", "replace")[:500]
+                    raise ApiError(error.code, detail) from None
+                url = urllib.parse.urljoin(url, location)
+            except (urllib.error.URLError, TimeoutError, OSError) as error:
+                raise ConnectionError(f"GET {url} に接続できません: {error}") from None
+        raise ConnectionError(f"GET {url} のリダイレクトが多すぎます")
+
+    def latest_unlisted(self) -> dict | None:
+        """このアドオンの最新の unlisted バージョン。アドオンが無ければ None。"""
         try:
-            addon = self.json("GET", f"{self.base}addon/{guid}/")
+            addon = self.get_json(f"{self.base}addon/{guid}/")
         except ApiError as error:
-            if error.status in (401, 403, 404):
+            if error.status == 404:
                 return None  # まだアドオンが無い
-            raise
-        latest = addon.get("latest_unlisted_version") or {}
+            raise  # 401/403 はキーの誤りなので、そのまま失敗させる
+        return addon.get("latest_unlisted_version") or None
+
+    @staticmethod
+    def signed_file(latest: dict | None) -> dict | None:
+        """latest のバージョンがこの version で署名済みなら、その file を返す。"""
+        latest = latest or {}
         file_info = latest.get("file") or {}
         if latest.get("version") == version and file_info.get("status") == "public" and file_info.get("url"):
             return file_info
@@ -124,7 +193,7 @@ class Amo:
 
     def wait_for_validation(self, upload_uuid: str, deadline: float) -> None:
         while True:
-            result = self.json("GET", f"{self.base}upload/{upload_uuid}/")
+            result = self.get_json(f"{self.base}upload/{upload_uuid}/")
             if result.get("processed"):
                 if result.get("valid"):
                     return
@@ -135,37 +204,58 @@ class Amo:
 
     def wait_for_signed_file(self, deadline: float) -> str:
         while True:
-            try:
-                found = self.signed_file()
-            except ApiError as error:
-                if error.status != 404:
-                    raise
-                found = None
+            latest = self.latest_unlisted()
+            found = self.signed_file(latest)
             if found:
                 return found["url"]
+            if latest and latest.get("version") not in (None, version):
+                sys.exit(
+                    f"AMO の最新の unlisted バージョンが {latest.get('version')} です。"
+                    f"{version} の署名は取得できません。extension/package.json の version を上げてください"
+                )
             if time.time() > deadline:
                 sys.exit("AMO の署名待ちが時間切れになりました")
             time.sleep(10)
 
 
+def newer_version_error(latest: dict) -> None:
+    sys.exit(
+        f"AMO の最新の unlisted バージョンが {latest.get('version')} です。"
+        f"{version} は登録できません。extension/package.json の version を上げてください"
+    )
+
+
+def submit(amo: Amo, deadline: float) -> str:
+    """アップロードして署名済みファイルの URL を待つ。"""
+    print(f"アップロード中: {xpi.name} ({version})")
+    upload_uuid = amo.upload(xpi)
+    amo.wait_for_validation(upload_uuid, deadline)
+    print("検証に通りました。バージョンを登録します")
+    amo.put_json(f"{amo.base}addon/{guid}/", {"version": {"upload": upload_uuid}})
+    print("署名を待っています")
+    return amo.wait_for_signed_file(deadline)
+
+
 def sign(amo: Amo, deadline: float, out: Path) -> None:
     unsigned = xpi.read_bytes()
-    existing = amo.signed_file()
+    latest = amo.latest_unlisted()
+    existing = amo.signed_file(latest)
     if existing:
         # AMO は同じバージョン番号を二度受け付けない。署名済みならそれを使う。
         print(f"{version} は署名済みです。署名済み XPI を取得します")
         file_url = existing["url"]
-    else:
-        print(f"アップロード中: {xpi.name} ({version})")
-        upload_uuid = amo.upload(xpi)
-        amo.wait_for_validation(upload_uuid, deadline)
-        print("検証に通りました。バージョンを登録します")
-        amo.json("PUT", f"{amo.base}addon/{guid}/", {"version": {"upload": upload_uuid}})
-        print("署名を待っています")
+    elif latest and latest.get("version") == version:
+        # アップロード済みで署名待ち（前回の実行が途中で止まった場合）。
+        print(f"{version} は登録済みです。署名を待ちます")
         file_url = amo.wait_for_signed_file(deadline)
-    signed = amo.call("GET", file_url)
-    if not same_contents(signed, unsigned):
-        sys.exit(f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください")
+    elif latest and latest.get("version"):
+        newer_version_error(latest)
+    else:
+        file_url = submit(amo, deadline)
+    signed = amo.download(file_url)
+    problem = check_signed(signed, unsigned)
+    if problem:
+        sys.exit(problem)
     out.write_bytes(signed)
     print(f"署名済み XPI を保存しました: {out} ({len(signed)} bytes)")
 
@@ -184,7 +274,7 @@ def main() -> None:
         sys.exit(f"{xpi} がありません。先に bun run build と pack_xpi.py を実行してください")
     try:
         sign(Amo(args.api_base, issuer, secret), time.time() + args.timeout_min * 60, args.out or xpi)
-    except ApiError as error:
+    except (ApiError, ConnectionError) as error:
         sys.exit(str(error))
 
 

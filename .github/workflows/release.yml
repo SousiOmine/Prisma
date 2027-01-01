@@ -145,14 +145,15 @@ jobs:
 
       - name: Sign Firefox XPI for AMO
         if: github.ref_type == 'tag'
+        timeout-minutes: 40
         working-directory: extension
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
-            echo "AMO_JWT_ISSUER と AMO_JWT_SECRET が無いので署名しません"
-            exit 0
+            echo "::error::AMO_JWT_ISSUER と AMO_JWT_SECRET が無いため署名できません"
+            exit 1
           fi
           python3 sign_xpi.py --timeout-min 30
 
