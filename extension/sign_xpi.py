@@ -91,6 +91,14 @@ def has_signature_block(data: bytes) -> bool:
     return any(n.startswith("META-INF/") and n.endswith((".rsa", ".sf", ".sig")) for n in names)
 
 
+def same_manifest(a: bytes, b: bytes) -> bool:
+    """manifest.json を比べる。AMO は署名のときに書き直すので、字面ではなく中身で比べる。"""
+    try:
+        return json.loads(a) == json.loads(b)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return a == b
+
+
 def check_signed(signed: bytes, unsigned: bytes) -> str | None:
     """署名済み XPI を確かめる。問題があれば理由、無ければ None。"""
     if not has_signature_block(signed):
@@ -102,34 +110,18 @@ def check_signed(signed: bytes, unsigned: bytes) -> str | None:
         return "取得したファイルが XPI（zip）ではありません"
     if left == right:
         return None
+    if set(left) == set(right) and all(
+        same_manifest(left[n], right[n]) if n == "manifest.json" else left[n] == right[n]
+        for n in left
+    ):
+        return None
     changed = sorted(n for n in left.keys() & right.keys() if left[n] != right[n])
     only_signed = sorted(left.keys() - right.keys())
     only_unsigned = sorted(right.keys() - left.keys())
-    detail = ""
-    if changed == ["manifest.json"]:
-        # AMO は署名のときに manifest.json を書き換えることがある（gecko.update_url の追加など）。
-        detail = "、manifest.json の差: " + str(manifest_diff(left["manifest.json"], right["manifest.json"]))
     return (
         f"{version} は別の内容の拡張で既に署名済みです。extension/package.json の version を上げてください"
-        f"（中身が違う: {changed}、署名済みだけ: {only_signed}、手元だけ: {only_unsigned}{detail}）"
+        f"（中身が違う: {changed}、署名済みだけ: {only_signed}、手元だけ: {only_unsigned}）"
     )
-
-
-def manifest_diff(a: bytes, b: bytes) -> list[str]:
-    """2つの manifest.json で値が違うキーのパス（"gecko.update_url" など）を返す。"""
-    def flatten(value: object, prefix: str, out: dict[str, str]) -> None:
-        if isinstance(value, dict):
-            for key, item in value.items():
-                flatten(item, f"{prefix}.{key}" if prefix else str(key), out)
-        else:
-            out[prefix] = json.dumps(value, ensure_ascii=False, sort_keys=True)
-
-    left: dict[str, str] = {}
-    right: dict[str, str] = {}
-    flatten(json.loads(a), "", left)
-    flatten(json.loads(b), "", right)
-    keys = sorted(left.keys() | right.keys())
-    return [f"{k}: {left.get(k, '(なし)')} -> {right.get(k, '(なし)')}" for k in keys if left.get(k) != right.get(k)]
 
 
 class Amo:
