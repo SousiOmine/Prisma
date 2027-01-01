@@ -263,7 +263,7 @@ def sign(amo: Amo, deadline: float, out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--timeout-min", type=int, default=30)
-    parser.add_argument("--api-base", default=os.environ.get("AMO_API_BASE", "https://addons.mozilla.org/api/v5/"))
+    parser.add_argument("--api-base", default=os.environ.get("AMO_API_BASE", "https://addons.mozilla.org/api/v5/addons/"))
     parser.add_argument("--out", type=Path, help="署名済み XPI の保存先（既定は pack_xpi.py の出力を置き換える）")
     args = parser.parse_args()
     issuer = os.environ.get("AMO_JWT_ISSUER", "")
